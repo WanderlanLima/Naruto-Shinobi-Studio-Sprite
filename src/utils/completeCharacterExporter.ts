@@ -59,6 +59,23 @@ import {
   computeAnimationAnchorMetrics,
 } from './gameEngineExportMeta';
 import {
+  buildGlobalChargeManifestMeta,
+  buildGlobalChargeUrls,
+  createGlobalChargeEffectRef,
+  GLOBAL_CHARGE_ANIM_NAME,
+  GLOBAL_CHARGE_SPINE_ID,
+  shouldAttachGlobalChargeAura,
+  type GlobalChargeAuraManifestMeta,
+} from './globalChargeAura';
+import {
+  buildGodotAdditiveMaterialTres,
+  buildGodotCharacterSceneTscn,
+  buildGodotPlayerScriptGd,
+  buildGodotSpriteFramesTres,
+  isLoopingGodotAnimation,
+  type GodotAnimationEntry,
+} from './godotExporter';
+import {
   isOfflineBackupActive,
   isStrictOfflineMode,
   listOfflineEntryPathsByPredicate,
@@ -88,6 +105,8 @@ export interface CompleteExportOptions {
   includeAnimPngsAndSheets: boolean;
   includeAnimGifs: boolean;
   includePassiveAura?: boolean;
+  includeGlobalChargeAura?: boolean;
+  includeGodot?: boolean;
   includeVideosAndAudio?: boolean;
   includeSkillIcons?: boolean;
   includeCharacterArtworks?: boolean;
@@ -441,17 +460,29 @@ export function buildExportDocumentationMarkdown(mode: 'complete' | 'game'): str
     ...(isGame
       ? [
           '```text',
-          'index.json                         # Índice global dos personagens exportados',
-          'DOCUMENTACAO_EXPORTACAO.md         # Este guia completo de esquemas e física 2D',
+          'index.json                         # Índice global dos personagens e efeitos compartilhados (sharedEffects)',
+          'DOCUMENTACAO_EXPORTACAO.md         # Este guia completo de esquemas, física 2D, aura global e Godot 4',
+          'shared/',
+          '  effects/charge/',
+          '    charge.png / charge.json       # Aura global de charge em loop (additive), reutilizável em qualquer jogo',
+          '    charge.tres                    # SpriteFrames Godot 4 da aura global de charge',
+          '    charge.atlas / charge_skeleton.json  # Spine original da aura global de charge',
+          '  godot/',
+          '    additive_material.tres         # CanvasItemMaterial (blend_mode = 1 Additive) para Godot 4',
+          '    ShinobiCharacterPlayer.gd      # Controlador universal Godot 4 (pivô, facing, hits, vídeos, aura global)',
           'characters/<id>/',
-          '  character.json                   # Manifesto principal (dimensões, facing, roles, effects, audio, icons, artwork)',
+          '  character.json                   # Manifesto principal (dimensões, facing, roles, globalChargeAura, godot)',
           '  animacoes_instrucoes.json        # Timeline mestre (schema v2) com eventos ms, câmera, tela, hitEvents e alcances',
           '  combate_e_habilidades.json       # Stats base, skills, passivas, chakra/raiva e combos de perseguição (chase)',
+          '  godot/',
+          '    <id>_frames.tres               # SpriteFrames Godot 4 nativo (inclui single-page e MultiAtlas)',
+          '    <id>.tscn                      # Cena Godot 4 pronta para instanciar com pivô no chão',
           '  anims/<slug>.png (+ _p0/_p1...)  # Spritesheets 1:1 (split automático se > 2048px)',
           '  anims/<slug>.json                # Phaser JSON Hash ou MultiAtlas + anchor + eventsMs + emitterPoints',
           '  anims/<slug>.gif                 # Opcional (se habilitado)',
           '  effects/<spineId>/<anim>.png     # Spritesheets isolados das partículas/VFX referenciadas',
           '  effects/<spineId>/<anim>.json    # Metadados Phaser + meta.blendMode (additive/multiply/screen/normal)',
+          '  effects/<spineId>/<anim>.tres    # SpriteFrames Godot 4 isolado para instanciar o VFX com material additive',
           '  audio/<sfx>.mp3                  # Efeitos sonoros referenciados nas animações',
           '  audio/voice_<chave>.mp3          # Falas/vozes do ninja (quando disponíveis)',
           '  video/<cutscene>.mp4             # Cutscenes MP4 de Ultimate / Recrutamento',
@@ -463,19 +494,25 @@ export function buildExportDocumentationMarkdown(mode: 'complete' | 'game'): str
       : [
           '```text',
           '<characterId>/',
-          '  DOCUMENTACAO_EXPORTACAO.md       # Este guia completo de esquemas e física 2D',
+          '  DOCUMENTACAO_EXPORTACAO.md       # Este guia completo de esquemas, física 2D, aura global e Godot 4',
           '  <characterId>.atlas              # Atlas Spine original do personagem',
           '  <characterId>.json               # Esqueleto Spine original completo (ossos, slots, skins, @CMD)',
           '  <page>.png / .webp               # Folhas originais do atlas',
           '  frames/*.png                     # Regiões individuais fatiadas sem rotação',
-          '  animacoes_instrucoes.json        # Timeline mestre (schema v2) com eventos ms, câmera, tela, hitEvents e alcances',
+          '  animacoes_instrucoes.json        # Timeline mestre (schema v2) com eventos ms, câmera, tela, globalChargeAura e godot',
           '  combate_e_habilidades.json       # Stats base, skills, passivas, chakra/raiva e combos de perseguição (chase)',
+          '  godot/',
+          '    additive_material.tres         # CanvasItemMaterial (blend_mode = 1 Additive) para Godot 4',
+          '    ShinobiCharacterPlayer.gd      # Controlador universal Godot 4 (pivô, facing, hits, vídeos, aura global)',
+          '    <characterId>_frames.tres      # SpriteFrames Godot 4 nativo com todas as animações exportadas',
+          '    <characterId>.tscn             # Cena Godot 4 pronta com AnimatedSprite2D e GlobalChargeAura',
           '  animacoes/<anim>/',
           '    frames/<anim>_000.png ...      # Sequência de frames PNG da animação composta',
           '    <anim>_spritesheet.png         # Spritesheet em grade da animação',
           '    <anim>_spritesheet.json        # Metadados TexturePacker/Phaser/Godot/Unity + anchor + eventsMs',
           '    <anim>.gif                     # Preview animado (opcional)',
           '  particulas/<spineId>/            # Pacote Spine original + frames das partículas/aura passiva',
+          '  particulas/charge/               # Pacote explícito e autônomo da Aura Global de Charge (Spine + PNG + JSON + .tres)',
           '  videos/*.mp4                     # Cutscenes MP4 de Ultimate / Recrutamento',
           '  audios/animacoes/*.mp3           # SFX das animações',
           '  audios/vozes/*.mp3               # Vozes do personagem',
@@ -572,6 +609,34 @@ export function buildExportDocumentationMarkdown(mode: 'complete' | 'game'): str
     '- **`chaseComboSummary`**: Separação explícita entre `initiators` (skills que geram estado `popup` / `fall` / `launcher` / `back`) e `chasers` (perseguições que exigem `chaseTriggers` e encadeiam `causesChaseStates`).',
     '- **`skills` e `passives`**: Contêm `targetType`, `damageCategories`, `elements`, `chaseTriggers`, `causesChaseStates`, `appliedEffects`, `effectDescs` e `iconFile` apontando para o ícone exportado.',
     '',
+    '---',
+    '',
+    '## 8. Aura Global de Charge (`charge`) e Reutilização em Outros Jogos',
+    '',
+    'No motor original do jogo, a animação `charge` dos ninjas não traz partículas embutidas em cada esqueleto: ela usa uma **aura compartilhada global** (`acervo/asset/spine/charge`).',
+    '- **Pacote autônomo exportado**:',
+    isGame
+      ? '  - No modo Jogo, a aura fica deduplicada uma única vez na raiz em `shared/effects/charge/` (`charge.png`, `charge.json`, `charge.tres`, `charge.atlas`, `charge_skeleton.json`) e registrada em `index.json -> sharedEffects.charge`.'
+      : '  - Na exportação completa, a aura fica explícita e autônoma em `particulas/charge/` (`charge.atlas`, `charge.json`, `charge.png`, `frames/*.png`, `charge_spritesheet.png`, `charge_spritesheet.json` e `charge.tres`).',
+    '- **Mapeamento explícito**: `animacoes_instrucoes.json -> globalChargeAura` e `eventsMs.particles[]` (`isGlobalSharedEffect: true`, `layer: "front"`, `space: "self"`, `blendMode: "additive"`, `usesAdditive: true`, `loop: true`).',
+    '- **Como importar em outro jogo**: Basta copiar a pasta `charge/` inteira (`charge_spritesheet.png` + `.json` ou `charge.tres` para Godot), instanciar na camada frontal ancorado no pivô do chão `(0, 0)` e aplicar blend **Additive** (`Phaser.BlendModes.ADD` no Phaser / `additive_material.tres` no Godot).',
+    '- **Evitando duplicação (`globalChargeBakedInFrames`)**: Quando os spritesheets de `animacoes/charge/` já tiverem a aura composta diretamente nos frames, `globalChargeBakedInFrames: true` aparece na animação para que seu motor não sobreponha a aura duas vezes.',
+    '',
+    '---',
+    '',
+    '## 9. Uso Nativo no Godot 4 (`.tres` + `.tscn` + `.gd` + `spine-godot`)',
+    '',
+    '- **Recursos prontos (zero script de conversão necessário)**:',
+    isGame
+      ? '  - Copie `shared/` e `characters/<id>/` para dentro da pasta `res://` do seu projeto Godot 4 (caminhos relativos preservam as referências automaticamente).'
+      : '  - Copie a pasta do personagem para dentro de `res://` no seu projeto Godot 4 (todos os caminhos internos são relativos, funcionando em qualquer subpasta).',
+    '- **Arquivos Godot 4 (`format=3`) gerados**:',
+    '  - `*_frames.tres`: `SpriteFrames` nativo apontando para os spritesheets PNG (suporta inclusive MultiAtlas multi-página automaticamente).',
+    '  - `<id>.tscn`: Cena `Node2D` pronta com `AnimatedSprite2D`, `GlobalChargeAura` e `AudioStreamPlayer`.',
+    '  - `ShinobiCharacterPlayer.gd`: Script controlador com `play_shinobi("attack")`, inversão correta ao redor do pivô (`facing = 1` ou `-1`), ajuste automático de `offset` entre animações de tamanhos diferentes, e sinais `hit_triggered`, `video_requested` e `audio_cue_triggered`.',
+    '  - `additive_material.tres`: `CanvasItemMaterial` (`blend_mode = 1`) pronto para efeitos/partículas aditivas e aura global.',
+    '- **`spine-godot` opcional**: Os arquivos Spine originais (`<id>.atlas`, `<id>.json` e folhas PNG) continuam incluídos para quem usar o módulo oficial `spine-godot` em esqueletos vetoriais puros.',
+    '',
   ];
   return lines.join('\n');
 }
@@ -594,6 +659,16 @@ export function buildCharacterInstructionsJson(
     formatVoiceName?: (category: string, key: string) => string;
     formatSoundName?: (cleanName: string) => string;
     formatVideoName?: (videoKey: string) => string;
+    globalChargeMeta?: GlobalChargeAuraManifestMeta | null;
+    globalChargeBakedAnims?: Set<string> | null;
+    godotMeta?: {
+      engine: 'Godot 4.x';
+      sceneFile: string;
+      spriteFramesFile: string;
+      playerScriptFile: string;
+      additiveMaterialFile: string;
+      globalChargeFramesFile?: string;
+    } | null;
   }
 ): string {
   const enrichedProfile = enrichNinjaMediaProfileCombatData(mediaProfile) ?? null;
@@ -645,7 +720,27 @@ export function buildCharacterInstructionsJson(
   const animations = animNames.map((animName) => {
     const effectiveAnim = resolveEffectiveAnimationName(skeleton, animName);
     const baseDurationSec = Number(getAnimationDuration(skeleton, effectiveAnim).toFixed(4));
-    const allRefs = allRefsByAnim.get(animName) || [];
+    const rawRefs = allRefsByAnim.get(animName) || [];
+    const usesGlobalCharge = Boolean(
+      extraMeta?.globalChargeMeta?.appliedToAnimations.some(
+        (a) => a.toLowerCase() === animName.toLowerCase()
+      )
+    );
+    const hasGlobalChargeRefAlready = rawRefs.some(
+      (r) => r.spineId.toLowerCase() === GLOBAL_CHARGE_SPINE_ID
+    );
+    const allRefs =
+      usesGlobalCharge && !hasGlobalChargeRefAlready && extraMeta?.globalChargeMeta
+        ? [
+            ...rawRefs,
+            {
+              ...createGlobalChargeEffectRef(0),
+              sharedEffectRef: extraMeta.globalChargeMeta.spritesheetMetaFile,
+              blendMode: 'additive' as const,
+              usesAdditive: true,
+            },
+          ]
+        : rawRefs;
     const filteredRefs = filterEffectRefsByScope(allRefs, scope);
     const audioRefs = extractSpineAudioRefs(skeleton, animName);
     const hitRefs = extractSpineHitRefs(skeleton, animName);
@@ -746,6 +841,7 @@ export function buildCharacterInstructionsJson(
       : null;
 
     const safeAnimName = sanitizePathSegment(animName);
+    const isGlobalChargeBaked = Boolean(extraMeta?.globalChargeBakedAnims?.has(animName));
 
     return {
       name: animName,
@@ -758,6 +854,7 @@ export function buildCharacterInstructionsJson(
       spritesheetMetaFile: `animacoes/${safeAnimName}/${safeAnimName}_spritesheet.json`,
       baseDurationSec,
       compositeDurationSec,
+      ...(isGlobalChargeBaked ? { globalChargeBakedInFrames: true } : {}),
       ...(impactMetrics
         ? {
             impactMs: impactMetrics.impactMs,
@@ -791,10 +888,17 @@ export function buildCharacterInstructionsJson(
                 blendModes: blend.blendModes,
                 usesAdditive: blend.usesAdditive,
               }
-            : {}),
+            : ref.blendMode || typeof ref.usesAdditive === 'boolean'
+              ? {
+                  ...(ref.blendMode ? { blendMode: ref.blendMode, blendModes: [ref.blendMode] } : {}),
+                  ...(typeof ref.usesAdditive === 'boolean' ? { usesAdditive: ref.usesAdditive } : {}),
+                }
+              : {}),
           includedInScope:
             scope === 'all' || (scope === 'powers' && ref.isSelfOrScreen),
           loop: ref.loop,
+          ...(ref.isGlobalSharedEffect ? { isGlobalSharedEffect: true } : {}),
+          ...(ref.sharedEffectRef ? { sharedEffectRef: ref.sharedEffectRef } : {}),
           ...(typeof ref.tela === 'number' ? { tela: ref.tela } : {}),
           ...(typeof ref.cena === 'number' ? { cena: ref.cena } : {}),
           ...(framing
@@ -905,6 +1009,8 @@ export function buildCharacterInstructionsJson(
             layers: enrichedProfile.passiveAura.layers,
           }
         : undefined,
+      ...(extraMeta?.globalChargeMeta ? { globalChargeAura: extraMeta.globalChargeMeta } : {}),
+      ...(extraMeta?.godotMeta ? { godot: extraMeta.godotMeta } : {}),
       voices:
         enrichedProfile?.voices && enrichedProfile.voices.length > 0
           ? enrichedProfile.voices.map((v) => {
@@ -2106,6 +2212,251 @@ export async function collectCharacterCompleteFiles(
     }
   }
 
+  // 2.6 Global Charge Aura (shared acervo/asset/spine/charge)
+  const wantGlobalCharge =
+    options.includeGlobalChargeAura !== false &&
+    options.effectScope !== 'base' &&
+    baseData.ninja.kind !== 'effect';
+  const wantGodot =
+    options.includeGodot !== false &&
+    options.includeAnimPngsAndSheets &&
+    Boolean(baseData.skeleton);
+
+  let globalChargeAsset: ParsedEffectAsset | null = null;
+  const globalChargeAppliedAnims: string[] = [];
+
+  if (wantGlobalCharge && baseData.skeleton) {
+    const origin = (() => {
+      if (options.mediaProfile?.originBase && /^https?:\/\//i.test(options.mediaProfile.originBase)) {
+        return options.mediaProfile.originBase.replace(/\/+$/, '');
+      }
+      try {
+        return new URL(baseData.ninja.atlasUrl).origin;
+      } catch {
+        return 'https://naruto.jotagame.com';
+      }
+    })();
+    globalChargeAsset = await fetchParsedEffectAsset(
+      baseData.ninja.atlasUrl,
+      GLOBAL_CHARGE_SPINE_ID,
+      options.signal,
+      options.effectCache,
+      buildGlobalChargeUrls(origin)
+    );
+    if (globalChargeAsset) {
+      for (const animName of plan.animNames) {
+        const effectiveAnim = resolveEffectiveAnimationName(baseData.skeleton, animName);
+        const refs = plan.refsByAnim.get(animName) || [];
+        let hasCompanionCharge = false;
+        for (const compDesc of companionDescriptors) {
+          const compAsset = effectBundles.get(compDesc.spineId);
+          if (!compAsset) continue;
+          const matched = findMatchingCompanionAnimName(
+            compAsset.skeleton,
+            animName,
+            effectiveAnim
+          );
+          if (matched && (/charge|xuli/i.test(compDesc.spineId) || /^charge\d*$/i.test(matched))) {
+            hasCompanionCharge = true;
+            break;
+          }
+        }
+        if (shouldAttachGlobalChargeAura(animName, refs, hasCompanionCharge)) {
+          globalChargeAppliedAnims.push(animName);
+        }
+      }
+    }
+  }
+
+  const globalChargeAppliedAnimsSet = new Set(globalChargeAppliedAnims);
+  let globalChargeMeta: GlobalChargeAuraManifestMeta | null = null;
+
+  if (globalChargeAsset) {
+    const chargeDir = 'particulas/charge';
+    const chargeFps = Math.round(globalChargeAsset.skeleton.skeleton?.fps || 30);
+    const chargeDurSec = getAnimationDuration(globalChargeAsset.skeleton, GLOBAL_CHARGE_ANIM_NAME);
+    const chargeBounds = computeCompositeAnimationWorldBounds(
+      globalChargeAsset.skeleton,
+      GLOBAL_CHARGE_ANIM_NAME,
+      globalChargeAsset.regionCanvasMap,
+      [],
+      chargeFps
+    );
+    const chargeFrameCount =
+      chargeDurSec <= 0 ? 1 : Math.max(1, Math.min(120, Math.round(chargeDurSec * chargeFps)));
+    const chargeLayout = computeStripLayout(chargeBounds, chargeFrameCount, 1536);
+    const chargeAnchor = computeAnimationAnchorMetrics(
+      chargeBounds,
+      chargeLayout.cellW,
+      chargeLayout.cellH
+    );
+    const chargeBlend = detectSkeletonBlendModes(globalChargeAsset.skeleton);
+
+    globalChargeMeta = buildGlobalChargeManifestMeta({
+      folder: `${chargeDir}/`,
+      atlasFile: `${chargeDir}/charge.atlas`,
+      skeletonFile: `${chargeDir}/charge.json`,
+      spritesheetFile: `${chargeDir}/charge_spritesheet.png`,
+      spritesheetMetaFile: `${chargeDir}/charge_spritesheet.json`,
+      ...(wantGodot ? { godotFramesFile: `${chargeDir}/charge.tres` } : {}),
+      appliedToAnimations: globalChargeAppliedAnims,
+      fps: chargeFps,
+      durationMs: Math.round(chargeDurSec * 1000),
+      frameCount: chargeFrameCount,
+      frameWidth: chargeLayout.cellW,
+      frameHeight: chargeLayout.cellH,
+      pivotPx: { x: chargeAnchor.pivotPxX, y: chargeAnchor.pivotPxY },
+      anchor: { x: chargeAnchor.anchorX, y: chargeAnchor.anchorY },
+    });
+
+    if (!checkpointMeta?.completedEffects) {
+      pushFile(`${chargeDir}/charge.atlas`, globalChargeAsset.atlasText);
+      pushFile(`${chargeDir}/charge.json`, JSON.stringify(globalChargeAsset.skeleton, null, 2));
+
+      for (const [pageName, proxyUrl] of Object.entries(globalChargeAsset.pageUrls)) {
+        throwIfAborted(options.signal);
+        const sheetData = await fetchRawPageOrFallbackBlob(
+          proxyUrl,
+          globalChargeAsset.pageImages[pageName],
+          options.signal
+        );
+        if (sheetData) {
+          pushFile(`${chargeDir}/${pageName}`, sheetData);
+        }
+      }
+
+      for (const page of globalChargeAsset.pages) {
+        const img = globalChargeAsset.pageImages[page.name];
+        if (!img) continue;
+        const blobs = await Promise.all(
+          page.regions.map(async (region) => {
+            const frameName = region.index >= 0 ? `${region.name}_${region.index}` : region.name;
+            const blob = await extractRegionToPngBlob(region, img);
+            return blob
+              ? { path: `${chargeDir}/frames/${sanitizePathSegment(frameName)}.png`, blob }
+              : null;
+          })
+        );
+        for (const item of blobs) {
+          if (item) pushFile(item.path, item.blob);
+        }
+      }
+
+      const chargeFrameCanvas = document.createElement('canvas');
+      chargeFrameCanvas.width = chargeLayout.cellW;
+      chargeFrameCanvas.height = chargeLayout.cellH;
+      const chargeFrameCtx = chargeFrameCanvas.getContext('2d');
+      const chargeSheetCanvas = document.createElement('canvas');
+      chargeSheetCanvas.width = chargeLayout.cols * chargeLayout.cellW;
+      chargeSheetCanvas.height = chargeLayout.rows * chargeLayout.cellH;
+      const chargeSheetCtx = chargeSheetCanvas.getContext('2d');
+      if (chargeFrameCtx && chargeSheetCtx) {
+        chargeSheetCtx.clearRect(0, 0, chargeSheetCanvas.width, chargeSheetCanvas.height);
+        chargeSheetCtx.imageSmoothingEnabled = true;
+        chargeSheetCtx.imageSmoothingQuality = 'high';
+        for (let f = 0; f < chargeFrameCount; f++) {
+          const t = chargeFrameCount === 1 ? 0 : (f / chargeFrameCount) * chargeDurSec;
+          renderSpineFrameToCanvas(
+            chargeFrameCtx,
+            chargeLayout.cellW,
+            chargeLayout.cellH,
+            globalChargeAsset.skeleton,
+            GLOBAL_CHARGE_ANIM_NAME,
+            t,
+            globalChargeAsset.regionCanvasMap,
+            1,
+            0,
+            0,
+            chargeBounds,
+            []
+          );
+          const col = f % chargeLayout.cols;
+          const row = Math.floor(f / chargeLayout.cols);
+          chargeSheetCtx.drawImage(
+            chargeFrameCanvas,
+            0,
+            0,
+            chargeLayout.cellW,
+            chargeLayout.cellH,
+            col * chargeLayout.cellW,
+            row * chargeLayout.cellH,
+            chargeLayout.cellW,
+            chargeLayout.cellH
+          );
+        }
+        const chargeSheetBlob = await encodeCanvasToPngResilient(
+          chargeSheetCanvas,
+          undefined,
+          options.signal
+        );
+        if (chargeSheetBlob) {
+          pushFile(`${chargeDir}/charge_spritesheet.png`, chargeSheetBlob);
+        }
+      }
+
+      const chargeEvents = buildAnimationEventsTimelineMs(
+        [],
+        [],
+        [],
+        {}
+      );
+      pushFile(
+        `${chargeDir}/charge_spritesheet.json`,
+        buildGameEngineSpritesheetJson({
+          characterId: 'charge',
+          animName: GLOBAL_CHARGE_ANIM_NAME,
+          safeAnimName: 'charge',
+          imageFilename: 'charge_spritesheet.png',
+          frameCount: chargeFrameCount,
+          cols: chargeLayout.cols,
+          rows: chargeLayout.rows,
+          cellW: chargeLayout.cellW,
+          cellH: chargeLayout.cellH,
+          fps: chargeFps,
+          durationSec: chargeDurSec,
+          anchor: chargeAnchor,
+          events: chargeEvents,
+          blendSummary: chargeBlend,
+          loop: true,
+          isGlobalSharedEffect: true,
+        })
+      );
+
+      if (wantGodot) {
+        const chargeFramesRects = Array.from({ length: chargeFrameCount }, (_, f) => ({
+          pagePath: './charge_spritesheet.png',
+          x: (f % chargeLayout.cols) * chargeLayout.cellW,
+          y: Math.floor(f / chargeLayout.cols) * chargeLayout.cellH,
+          w: chargeLayout.cellW,
+          h: chargeLayout.cellH,
+        }));
+        pushFile(
+          `${chargeDir}/charge.tres`,
+          buildGodotSpriteFramesTres([
+            {
+              name: GLOBAL_CHARGE_ANIM_NAME,
+              fps: chargeFps,
+              loop: true,
+              frames: chargeFramesRects,
+            },
+          ])
+        );
+      }
+    }
+  }
+
+  const safeCharacterId = sanitizePathSegment(baseData.ninja.id);
+  const godotMeta = wantGodot
+    ? {
+        engine: 'Godot 4.x' as const,
+        sceneFile: `godot/${safeCharacterId}.tscn`,
+        spriteFramesFile: `godot/${safeCharacterId}_frames.tres`,
+        playerScriptFile: 'godot/ShinobiCharacterPlayer.gd',
+        additiveMaterialFile: 'godot/additive_material.tres',
+        ...(globalChargeMeta ? { globalChargeFramesFile: 'particulas/charge/charge.tres' } : {}),
+      }
+    : null;
+
   const allEffectRefsByAnim = new Map<string, SpineCommandEffectRef[]>();
   const effectSizeBundles = new Map<
     string,
@@ -2115,6 +2466,12 @@ export async function collectCharacterCompleteFiles(
     if (eff) {
       effectSizeBundles.set(sid, { skeleton: eff.skeleton, regionSizes: eff.regionCanvasMap });
     }
+  }
+  if (globalChargeAsset) {
+    effectSizeBundles.set(GLOBAL_CHARGE_SPINE_ID, {
+      skeleton: globalChargeAsset.skeleton,
+      regionSizes: globalChargeAsset.regionCanvasMap,
+    });
   }
   if (baseData.skeleton) {
     for (const animName of plan.animNames) {
@@ -2135,6 +2492,7 @@ export async function collectCharacterCompleteFiles(
       options.includeAnimPngsAndSheets ||
       options.includeAnimGifs ||
       wantPassiveAura ||
+      wantGlobalCharge ||
       wantMediaFiles ||
       wantSkillIcons ||
       wantArtworks)
@@ -2151,6 +2509,12 @@ export async function collectCharacterCompleteFiles(
         {
           regionSizes: baseData.regionCanvasMap,
           videoDurationsMs,
+          globalChargeMeta,
+          globalChargeBakedAnims:
+            options.includeAnimPngsAndSheets && globalChargeAppliedAnimsSet.size > 0
+              ? globalChargeAppliedAnimsSet
+              : null,
+          godotMeta,
         }
       )
     );
@@ -2313,6 +2677,20 @@ export async function collectCharacterCompleteFiles(
           duration: getAnimationDuration(eff.skeleton, effAnimName),
           layer: ref.layer,
           loop: ref.loop,
+        });
+      }
+
+      if (globalChargeAsset && globalChargeAppliedAnimsSet.has(animName)) {
+        layers.push({
+          spineId: GLOBAL_CHARGE_SPINE_ID,
+          skeleton: globalChargeAsset.skeleton,
+          animName: GLOBAL_CHARGE_ANIM_NAME,
+          regionCanvasMap: globalChargeAsset.regionCanvasMap,
+          startTime: 0,
+          duration: getAnimationDuration(globalChargeAsset.skeleton, GLOBAL_CHARGE_ANIM_NAME),
+          layer: 'front',
+          loop: true,
+          isSelfOrScreen: true,
         });
       }
 
@@ -2507,7 +2885,22 @@ export async function collectCharacterCompleteFiles(
           if (stripBlob) {
             pushFile(`${animDir}/${safeAnim}_spritesheet.png`, stripBlob);
           }
-          const animAllRefs = allEffectRefsByAnim.get(animName) || extractSpineEffectRefs(baseData.skeleton, animName);
+          const rawAnimAllRefs =
+            allEffectRefsByAnim.get(animName) || extractSpineEffectRefs(baseData.skeleton, animName);
+          const animAllRefs =
+            globalChargeAsset &&
+            globalChargeAppliedAnimsSet.has(animName) &&
+            !rawAnimAllRefs.some((r) => r.spineId.toLowerCase() === GLOBAL_CHARGE_SPINE_ID)
+              ? [
+                  ...rawAnimAllRefs,
+                  {
+                    ...createGlobalChargeEffectRef(0),
+                    sharedEffectRef: 'particulas/charge/charge_spritesheet.json',
+                    blendMode: 'additive' as const,
+                    usesAdditive: true,
+                  },
+                ]
+              : rawAnimAllRefs;
           const animAudioRefs = extractSpineAudioRefs(baseData.skeleton, animName);
           const animVideoRefs = extractSpineVideoRefs(baseData.skeleton, animName);
           const animVidSync = new Map<string, { durationMs?: number; resumeAfterMs?: number }>();
@@ -2734,7 +3127,22 @@ export async function collectCharacterCompleteFiles(
           if (stripBlob) {
             pushFile(`${animDir}/${safeAnim}_spritesheet.png`, stripBlob);
           }
-          const animAllRefs = allEffectRefsByAnim.get(animName) || extractSpineEffectRefs(baseData.skeleton, animName);
+          const rawAnimAllRefs =
+            allEffectRefsByAnim.get(animName) || extractSpineEffectRefs(baseData.skeleton, animName);
+          const animAllRefs =
+            globalChargeAsset &&
+            globalChargeAppliedAnimsSet.has(animName) &&
+            !rawAnimAllRefs.some((r) => r.spineId.toLowerCase() === GLOBAL_CHARGE_SPINE_ID)
+              ? [
+                  ...rawAnimAllRefs,
+                  {
+                    ...createGlobalChargeEffectRef(0),
+                    sharedEffectRef: 'particulas/charge/charge_spritesheet.json',
+                    blendMode: 'additive' as const,
+                    usesAdditive: true,
+                  },
+                ]
+              : rawAnimAllRefs;
           const animAudioRefs = extractSpineAudioRefs(baseData.skeleton, animName);
           const animVideoRefs = extractSpineVideoRefs(baseData.skeleton, animName);
           const animVidSync = new Map<string, { durationMs?: number; resumeAfterMs?: number }>();
@@ -2796,6 +3204,93 @@ export async function collectCharacterCompleteFiles(
         await flushCheckpointProgress();
       }
       await yieldWithoutBackgroundThrottle();
+    }
+  }
+
+  // 5. Native Godot 4 resources (SpriteFrames .tres, CanvasItemMaterial .tres, Scene .tscn, Player .gd)
+  if (wantGodot) {
+    const godotAnims: GodotAnimationEntry[] = [];
+    let defaultOffsetPx: { x: number; y: number } = { x: 0, y: 0 };
+    let defaultAnimation = 'idle';
+
+    for (const f of files) {
+      if (typeof f.data !== 'string') continue;
+      const cleanRel = prefix && f.path.startsWith(prefix) ? f.path.slice(prefix.length) : f.path;
+      const m = cleanRel.match(/^animacoes\/([^/]+)\/\1_spritesheet\.json$/);
+      if (!m) continue;
+      const safeAnimFolder = m[1];
+      try {
+        const parsedSheet = JSON.parse(f.data) as {
+          meta?: {
+            animation?: string;
+            image?: string;
+            fps?: number;
+            frameCount?: number;
+            grid?: { cols?: number; rows?: number; cellWidth?: number; cellHeight?: number };
+            anchor?: { pivotPxX?: number; pivotPxY?: number };
+          };
+        };
+        const meta = parsedSheet.meta;
+        const animName = meta?.animation || safeAnimFolder;
+        const imageName = meta?.image || `${safeAnimFolder}_spritesheet.png`;
+        const cols = Math.max(1, meta?.grid?.cols || 1);
+        const cellW = Math.max(1, meta?.grid?.cellWidth || 1);
+        const cellH = Math.max(1, meta?.grid?.cellHeight || 1);
+        const frameCount = Math.max(0, meta?.frameCount || 0);
+        const fpsVal = Math.max(1, meta?.fps || options.fps || 24);
+        if (frameCount <= 0) continue;
+
+        const frames = Array.from({ length: frameCount }, (_, idx) => ({
+          pagePath: `../animacoes/${safeAnimFolder}/${imageName}`,
+          x: (idx % cols) * cellW,
+          y: Math.floor(idx / cols) * cellH,
+          w: cellW,
+          h: cellH,
+        }));
+
+        godotAnims.push({
+          name: animName,
+          fps: fpsVal,
+          loop: isLoopingGodotAnimation(animName),
+          frames,
+        });
+
+        if (animName.toLowerCase() === 'idle' && meta?.anchor) {
+          defaultAnimation = animName;
+          defaultOffsetPx = {
+            x: meta.anchor.pivotPxX ?? cellW / 2,
+            y: meta.anchor.pivotPxY ?? cellH * 0.85,
+          };
+        }
+      } catch {
+        // ignore invalid json
+      }
+    }
+
+    if (godotAnims.length > 0) {
+      if (!godotAnims.some((a) => a.name === defaultAnimation)) {
+        defaultAnimation = godotAnims[0].name;
+      }
+      pushFile('godot/additive_material.tres', buildGodotAdditiveMaterialTres());
+      pushFile('godot/ShinobiCharacterPlayer.gd', buildGodotPlayerScriptGd());
+      pushFile(`godot/${safeCharacterId}_frames.tres`, buildGodotSpriteFramesTres(godotAnims));
+      pushFile(
+        `godot/${safeCharacterId}.tscn`,
+        buildGodotCharacterSceneTscn({
+          nodeName:
+            options.mediaProfile?.displayName ||
+            baseData.ninja.name ||
+            baseData.ninja.id,
+          characterId: baseData.ninja.id,
+          framesTresPath: `./${safeCharacterId}_frames.tres`,
+          scriptPath: './ShinobiCharacterPlayer.gd',
+          additiveMaterialPath: './additive_material.tres',
+          instructionsJsonPath: '../animacoes_instrucoes.json',
+          globalChargeFramesPath: globalChargeMeta ? '../particulas/charge/charge.tres' : undefined,
+          defaultAnimation,
+          defaultOffsetPx,
+        })
+      );
     }
   }
 

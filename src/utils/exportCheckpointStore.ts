@@ -54,6 +54,8 @@ export function buildExportOptionsFingerprint(opts: {
   includeAnimPngsAndSheets: boolean;
   includeAnimGifs: boolean;
   includePassiveAura?: boolean;
+  includeGlobalChargeAura?: boolean;
+  includeGodot?: boolean;
   includeVideosAndAudio?: boolean;
   includeSkillIcons?: boolean;
   includeCharacterArtworks?: boolean;
@@ -68,6 +70,8 @@ export function buildExportOptionsFingerprint(opts: {
     Boolean(opts.includeAnimPngsAndSheets),
     Boolean(opts.includeAnimGifs),
     opts.includePassiveAura !== false,
+    opts.includeGlobalChargeAura !== false,
+    opts.includeGodot !== false,
     opts.includeVideosAndAudio !== false,
     opts.includeSkillIcons !== false,
     opts.includeCharacterArtworks !== false,

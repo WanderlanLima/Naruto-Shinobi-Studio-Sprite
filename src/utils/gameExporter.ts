@@ -58,8 +58,27 @@ import {
   buildPhaserMultiAtlasJson,
   computeAnimationAnchorMetrics,
   type FrameEmitterPoint,
+  type GameEngineAnchorMetrics,
   type MultiAtlasPageSpec,
 } from './gameEngineExportMeta';
+import {
+  buildGlobalChargeManifestMeta,
+  buildGlobalChargeUrls,
+  createGlobalChargeEffectRef,
+  GLOBAL_CHARGE_ANIM_NAME,
+  GLOBAL_CHARGE_SPINE_ID,
+  isChargeAnimationName,
+  shouldAttachGlobalChargeAura,
+  type GlobalChargeAuraManifestMeta,
+} from './globalChargeAura';
+import {
+  buildGodotAdditiveMaterialTres,
+  buildGodotCharacterSceneTscn,
+  buildGodotPlayerScriptGd,
+  buildGodotSpriteFramesTres,
+  isLoopingGodotAnimation,
+  type GodotAnimationEntry,
+} from './godotExporter';
 import {
   isOfflineBackupActive,
   isStrictOfflineMode,
@@ -113,6 +132,8 @@ export interface GameExportOptions {
   includeAudio: boolean;
   includeVideos: boolean;
   includeGifs: boolean;
+  includeGlobalChargeAura?: boolean;
+  includeGodot?: boolean;
   fps: number;
 }
 
@@ -185,6 +206,7 @@ export interface GameCharacterManifest {
     originalAnim: string;
     jsonFile: string;
     imageFiles: string[];
+    godotFramesFile?: string;
     blendMode?: SpineBlendModeName;
     blendModes?: SpineBlendModeName[];
     usesAdditive?: boolean;
@@ -213,6 +235,15 @@ export interface GameCharacterManifest {
   passiveAura?: {
     id: string;
     label: string;
+  };
+  globalChargeAura?: GlobalChargeAuraManifestMeta;
+  godot?: {
+    engine: 'Godot 4.x';
+    sceneFile: string;
+    spriteFramesFile: string;
+    playerScriptFile: string;
+    additiveMaterialFile: string;
+    globalChargeFramesFile?: string;
   };
   combatSummary?: {
     heroCode?: string;
@@ -246,6 +277,30 @@ export interface GameRootIndex {
   schemaVersion: 'shinobi-phaser-index-v1';
   generatedAt: string;
   totalCharacters: number;
+  sharedEffects?: {
+    charge?: {
+      id: 'charge';
+      label: string;
+      jsonFile: string;
+      imageFile: string;
+      godotFramesFile?: string;
+      atlasFile: string;
+      skeletonFile: string;
+      blendMode: SpineBlendModeName;
+      usesAdditive: true;
+      loop: true;
+      fps: number;
+      durationMs: number;
+      anchor?: { x: number; y: number };
+      appliedToCharacters?: string[];
+    };
+  };
+  sharedGodot?: {
+    engine: 'Godot 4.x';
+    additiveMaterialFile: string;
+    playerScriptFile: string;
+    globalChargeFramesFile?: string;
+  };
   characters: GameIndexCharacterEntry[];
 }
 
@@ -254,6 +309,8 @@ export interface BuiltGameCharacterResult {
   manifest: GameCharacterManifest;
   indexEntry: GameIndexCharacterEntry;
   files: GameExportFile[];
+  usedGlobalCharge: boolean;
+  globalChargeOriginalAnims: string[];
   skippedWarnings: string[];
 }
 
@@ -521,7 +578,7 @@ export function selectGameAnimationsForSkeleton(
     /^superuniqueskill$/i,
     /^attack_?[2-9]$/i,
     /^cast$/i,
-    /^charge$/i,
+    /^charge\d*$/i,
   ];
   for (const rx of skillPatterns) {
     for (const name of allAnims) {
@@ -785,6 +842,8 @@ async function renderSkeletonAnimationToPhaserFiles(params: {
   events: ReturnType<typeof buildAnimationEventsTimelineMs>;
   impactMetrics?: AnimationImpactMetrics | null;
   blendSummary?: SkeletonBlendSummary | null;
+  loop?: boolean;
+  isGlobalSharedEffect?: boolean;
   collectEmitterPoints: boolean;
   facing: 'right' | 'left';
   includeGif: boolean;
@@ -794,6 +853,8 @@ async function renderSkeletonAnimationToPhaserFiles(params: {
   imageFiles: string[];
   jsonFile: string;
   gifFile?: string;
+  pages: MultiAtlasPageSpec[];
+  anchor: GameEngineAnchorMetrics;
   frameCount: number;
   durationMs: number;
   cellW: number;
@@ -982,6 +1043,8 @@ async function renderSkeletonAnimationToPhaserFiles(params: {
         blendSummary: params.blendSummary,
         emitterPoints: emitterPoints.length > 0 ? emitterPoints : undefined,
         emitterBone,
+        loop: params.loop,
+        isGlobalSharedEffect: params.isGlobalSharedEffect,
       });
 
   outFiles.push({ path: jsonRel, bytes: textEncoder.encode(jsonText) });
@@ -1056,6 +1119,8 @@ async function renderSkeletonAnimationToPhaserFiles(params: {
     imageFiles,
     jsonFile: jsonRel,
     gifFile,
+    pages: encodedPages.map((p) => p.spec),
+    anchor,
     frameCount,
     durationMs: Math.round(durationSec * 1000),
     cellW,
@@ -1276,6 +1341,35 @@ export async function buildGameExportForNinja(params: {
     }
   }
 
+  const wantGlobalCharge = options.includeGlobalChargeAura !== false && ninja.kind !== 'effect';
+  const wantGodot = options.includeGodot !== false;
+  const globalChargeSlugs: string[] = [];
+  const globalChargeOriginalAnims: string[] = [];
+
+  if (wantGlobalCharge) {
+    for (const sel of selected) {
+      if (!isChargeAnimationName(sel.originalAnim) && !isChargeAnimationName(sel.effectiveAnim)) {
+        continue;
+      }
+      const existingRefs = usedEffectRefsByAnim.get(sel.slug) || [];
+      const hasCompanionCharge = existingRefs.some(
+        (r) => /charge|xuli/i.test(r.spineId) || isChargeAnimationName(r.animName)
+      );
+      if (shouldAttachGlobalChargeAura(sel.originalAnim, existingRefs, hasCompanionCharge)) {
+        globalChargeSlugs.push(sel.slug);
+        globalChargeOriginalAnims.push(sel.originalAnim);
+        existingRefs.push({
+          ...createGlobalChargeEffectRef(0),
+          isGlobalSharedEffect: true,
+          sharedEffectRef: 'shared/effects/charge/charge.json',
+          blendMode: 'additive',
+          usesAdditive: true,
+        });
+        usedEffectRefsByAnim.set(sel.slug, existingRefs);
+      }
+    }
+  }
+
   const effectSizeBundles = new Map<
     string,
     { skeleton: SpineSkeleton; regionSizes: RegionSizeLookup }
@@ -1372,6 +1466,8 @@ export async function buildGameExportForNinja(params: {
 
   // 1. Render selected character animations -> characters/<id>/anims/<anim>.png + .json
   const manifestAnims: GameCharacterManifestAnim[] = [];
+  const godotCharAnimations: GodotAnimationEntry[] = [];
+  let godotDefaultOffsetPx: { x: number; y: number } = { x: 0, y: 0 };
   let charWidth = Math.max(64, Math.round(ninja.width || skeleton.skeleton?.width || 160));
   let charHeight = Math.max(64, Math.round(ninja.height || skeleton.skeleton?.height || 160));
 
@@ -1409,15 +1505,17 @@ export async function buildGameExportForNinja(params: {
       videoSyncByKey.set(v.source, syncObj);
     }
 
+    const filteredRefsForTimeline = effRefs
+      .filter((r) => options.includeEffects || r.isGlobalSharedEffect)
+      .map((r) => ({
+        ...r,
+        spineId: toGameSlug(r.spineId, 'effect'),
+        animName: toGameSlug(r.animName, 'anim'),
+      }));
+
     // Remap event names to lowercase slugs so Phaser code can directly look up effects/audio files
     const normalizedEvents = buildAnimationEventsTimelineMs(
-      options.includeEffects
-        ? effRefs.map((r) => ({
-            ...r,
-            spineId: toGameSlug(r.spineId, 'effect'),
-            animName: toGameSlug(r.animName, 'anim'),
-          }))
-        : [],
+      filteredRefsForTimeline,
       options.includeAudio
         ? audRefs.map((a) => ({
             ...a,
@@ -1469,6 +1567,7 @@ export async function buildGameExportForNinja(params: {
       baseRelDir: `${charRoot}/anims`,
       events: normalizedEvents,
       impactMetrics,
+      loop: isLoopingGodotAnimation(sel.originalAnim),
       collectEmitterPoints: sel.isCombatAction,
       facing,
       includeGif: options.includeGifs,
@@ -1478,6 +1577,30 @@ export async function buildGameExportForNinja(params: {
     if (sel.role === 'idle') {
       charWidth = rendered.cellW;
       charHeight = rendered.cellH;
+      godotDefaultOffsetPx = {
+        x: rendered.anchor.pivotPxX,
+        y: rendered.anchor.pivotPxY,
+      };
+    }
+
+    if (wantGodot) {
+      const godotFrames = rendered.pages.flatMap((page) =>
+        page.frameIndices.map((_, localIdx) => ({
+          pagePath: `../anims/${page.imageFilename}`,
+          x: (localIdx % page.cols) * rendered.cellW,
+          y: Math.floor(localIdx / page.cols) * rendered.cellH,
+          w: rendered.cellW,
+          h: rendered.cellH,
+        }))
+      );
+      if (godotFrames.length > 0) {
+        godotCharAnimations.push({
+          name: sel.slug,
+          fps,
+          loop: isLoopingGodotAnimation(sel.originalAnim),
+          frames: godotFrames,
+        });
+      }
     }
 
     for (const f of rendered.files) pushFile(f.path, f.bytes);
@@ -1518,6 +1641,9 @@ export async function buildGameExportForNinja(params: {
     for (let i = 0; i < pairs.length; i++) {
       throwIfAborted(signal);
       const pair = pairs[i];
+      if (pair.spineId.toLowerCase() === GLOBAL_CHARGE_SPINE_ID && wantGlobalCharge) {
+        continue;
+      }
       const effAsset = effectBundles.get(pair.spineId);
       if (!effAsset) continue;
 
@@ -1552,6 +1678,7 @@ export async function buildGameExportForNinja(params: {
         baseRelDir: `${charRoot}/effects/${spineSlug}`,
         events: { hits: [], particles: [], sounds: [], videos: [] },
         blendSummary: effBlendSummary,
+        loop: isLoopingGodotAnimation(pair.animName),
         collectEmitterPoints: false,
         facing,
         includeGif: false,
@@ -1561,6 +1688,35 @@ export async function buildGameExportForNinja(params: {
       for (const f of renderedEff.files) pushFile(f.path, f.bytes);
       skippedWarnings.push(...renderedEff.warnings);
 
+      let effGodotFile: string | undefined;
+      if (wantGodot) {
+        const effFrames = renderedEff.pages.flatMap((page) =>
+          page.frameIndices.map((_, localIdx) => ({
+            pagePath: `./${page.imageFilename}`,
+            x: (localIdx % page.cols) * renderedEff.cellW,
+            y: Math.floor(localIdx / page.cols) * renderedEff.cellH,
+            w: renderedEff.cellW,
+            h: renderedEff.cellH,
+          }))
+        );
+        if (effFrames.length > 0) {
+          effGodotFile = `effects/${spineSlug}/${animSlug}.tres`;
+          pushFile(
+            `${charRoot}/${effGodotFile}`,
+            textEncoder.encode(
+              buildGodotSpriteFramesTres([
+                {
+                  name: animSlug,
+                  fps,
+                  loop: isLoopingGodotAnimation(pair.animName),
+                  frames: effFrames,
+                },
+              ])
+            )
+          );
+        }
+      }
+
       manifestEffects.push({
         spineId: spineSlug,
         originalSpineId: pair.spineId,
@@ -1568,6 +1724,7 @@ export async function buildGameExportForNinja(params: {
         originalAnim: pair.animName,
         jsonFile: renderedEff.jsonFile.slice(charRoot.length + 1),
         imageFiles: renderedEff.imageFiles.map((p) => p.slice(charRoot.length + 1)),
+        ...(effGodotFile ? { godotFramesFile: effGodotFile } : {}),
         blendMode: effBlendSummary.primaryBlendMode,
         blendModes: effBlendSummary.blendModes,
         usesAdditive: effBlendSummary.usesAdditive,
@@ -1702,6 +1859,59 @@ export async function buildGameExportForNinja(params: {
   }
 
   // 5. Reuse combate_e_habilidades.json and animacoes_instrucoes.json from completeCharacterExporter.ts
+  const globalChargeManifestMeta =
+    wantGlobalCharge && globalChargeOriginalAnims.length > 0
+      ? buildGlobalChargeManifestMeta({
+          folder: 'shared/effects/charge/',
+          atlasFile: 'shared/effects/charge/charge.atlas',
+          skeletonFile: 'shared/effects/charge/charge_skeleton.json',
+          spritesheetFile: 'shared/effects/charge/charge.png',
+          spritesheetMetaFile: 'shared/effects/charge/charge.json',
+          ...(wantGodot ? { godotFramesFile: 'shared/effects/charge/charge.tres' } : {}),
+          appliedToAnimations: globalChargeOriginalAnims,
+          fps: 30,
+          durationMs: 1300,
+        })
+      : null;
+
+  const godotMeta =
+    wantGodot && godotCharAnimations.length > 0
+      ? {
+          engine: 'Godot 4.x' as const,
+          sceneFile: `godot/${idSlug}.tscn`,
+          spriteFramesFile: `godot/${idSlug}_frames.tres`,
+          playerScriptFile: 'shared/godot/ShinobiCharacterPlayer.gd',
+          additiveMaterialFile: 'shared/godot/additive_material.tres',
+          ...(wantGlobalCharge ? { globalChargeFramesFile: 'shared/effects/charge/charge.tres' } : {}),
+        }
+      : null;
+
+  if (wantGodot && godotCharAnimations.length > 0) {
+    const defaultAnimSlug = roles.idle || godotCharAnimations[0].name;
+    pushFile(
+      `${charRoot}/godot/${idSlug}_frames.tres`,
+      textEncoder.encode(buildGodotSpriteFramesTres(godotCharAnimations))
+    );
+    pushFile(
+      `${charRoot}/godot/${idSlug}.tscn`,
+      textEncoder.encode(
+        buildGodotCharacterSceneTscn({
+          nodeName: fullMediaProfile?.displayName || ninja.name || ninja.id,
+          characterId: idSlug,
+          framesTresPath: `./${idSlug}_frames.tres`,
+          scriptPath: '../../../shared/godot/ShinobiCharacterPlayer.gd',
+          additiveMaterialPath: '../../../shared/godot/additive_material.tres',
+          instructionsJsonPath: '../animacoes_instrucoes.json',
+          globalChargeFramesPath: wantGlobalCharge
+            ? '../../../shared/effects/charge/charge.tres'
+            : undefined,
+          defaultAnimation: defaultAnimSlug,
+          defaultOffsetPx: godotDefaultOffsetPx,
+        })
+      )
+    );
+  }
+
   const combatJsonText =
     buildCharacterCombatJson(ninja.id, fullMediaProfile, { iconDir: 'icons' }) ||
     JSON.stringify(
@@ -1737,6 +1947,8 @@ export async function buildGameExportForNinja(params: {
       formatVoiceName: (cat, key) => toGameSlug(`voice_${cat}_${key}`, 'voice'),
       formatSoundName: (cleanName) => toGameSlug(cleanName, 'sfx'),
       formatVideoName: (videoKey) => toGameSlug(videoKey, 'video'),
+      globalChargeMeta: globalChargeManifestMeta,
+      godotMeta,
     }
   );
   pushFile(`${charRoot}/animacoes_instrucoes.json`, textEncoder.encode(instructionsJsonText));
@@ -1785,6 +1997,8 @@ export async function buildGameExportForNinja(params: {
           },
         }
       : {}),
+    ...(globalChargeManifestMeta ? { globalChargeAura: globalChargeManifestMeta } : {}),
+    ...(godotMeta ? { godot: godotMeta } : {}),
     ...(hasCombatSummary && cp
       ? {
           combatSummary: {
@@ -1825,13 +2039,159 @@ export async function buildGameExportForNinja(params: {
     manifest,
     indexEntry,
     files: allFiles,
+    usedGlobalCharge: globalChargeOriginalAnims.length > 0,
+    globalChargeOriginalAnims,
     skippedWarnings,
   };
 }
 
+/**
+ * Generates deduplicated root-level shared packages:
+ * - `shared/effects/charge/` (Global Charge Aura Phaser/Godot/Spine assets)
+ * - `shared/godot/` (`additive_material.tres`, `ShinobiCharacterPlayer.gd`)
+ */
+export async function buildSharedGameRootAssets(params: {
+  origin?: string;
+  includeGlobalChargeAura?: boolean;
+  includeGodot?: boolean;
+  appliedToCharacters?: string[];
+  effectCache?: Map<string, Promise<ParsedEffectAsset | null>>;
+  signal?: AbortSignal;
+}): Promise<{
+  files: GameExportFile[];
+  sharedEffects?: GameRootIndex['sharedEffects'];
+  sharedGodot?: GameRootIndex['sharedGodot'];
+}> {
+  const files: GameExportFile[] = [];
+  const wantGodot = params.includeGodot !== false;
+  const wantGlobalCharge = params.includeGlobalChargeAura !== false;
+
+  let sharedEffects: GameRootIndex['sharedEffects'] | undefined;
+  let sharedGodot: GameRootIndex['sharedGodot'] | undefined;
+
+  if (wantGodot) {
+    files.push({
+      path: 'shared/godot/additive_material.tres',
+      bytes: textEncoder.encode(buildGodotAdditiveMaterialTres()),
+    });
+    files.push({
+      path: 'shared/godot/ShinobiCharacterPlayer.gd',
+      bytes: textEncoder.encode(buildGodotPlayerScriptGd()),
+    });
+    sharedGodot = {
+      engine: 'Godot 4.x',
+      additiveMaterialFile: 'shared/godot/additive_material.tres',
+      playerScriptFile: 'shared/godot/ShinobiCharacterPlayer.gd',
+      ...(wantGlobalCharge ? { globalChargeFramesFile: 'shared/effects/charge/charge.tres' } : {}),
+    };
+  }
+
+  if (wantGlobalCharge) {
+    const { atlasUrl, skeletonUrl } = buildGlobalChargeUrls(params.origin);
+    const chargeAsset = await fetchParsedEffectAsset(
+      atlasUrl,
+      GLOBAL_CHARGE_SPINE_ID,
+      params.signal,
+      params.effectCache,
+      { atlasUrl, skeletonUrl }
+    );
+    if (chargeAsset) {
+      const chargeFps = Math.round(chargeAsset.skeleton.skeleton?.fps || 30);
+      const blendSummary = detectSkeletonBlendModes(chargeAsset.skeleton, GLOBAL_CHARGE_ANIM_NAME);
+      const rendered = await renderSkeletonAnimationToPhaserFiles({
+        characterIdSlug: GLOBAL_CHARGE_SPINE_ID,
+        skeleton: chargeAsset.skeleton,
+        effectiveAnim: GLOBAL_CHARGE_ANIM_NAME,
+        originalAnim: GLOBAL_CHARGE_ANIM_NAME,
+        animSlug: 'charge',
+        regionCanvasMap: chargeAsset.regionCanvasMap,
+        fps: chargeFps,
+        baseRelDir: 'shared/effects/charge',
+        events: { hits: [], particles: [], sounds: [], videos: [] },
+        blendSummary,
+        loop: true,
+        isGlobalSharedEffect: true,
+        collectEmitterPoints: false,
+        facing: 'right',
+        includeGif: false,
+        signal: params.signal,
+      });
+
+      for (const f of rendered.files) {
+        files.push(f);
+      }
+      files.push({
+        path: 'shared/effects/charge/charge.atlas',
+        bytes: textEncoder.encode(chargeAsset.atlasText),
+      });
+      files.push({
+        path: 'shared/effects/charge/charge_skeleton.json',
+        bytes: textEncoder.encode(JSON.stringify(chargeAsset.skeleton, null, 2)),
+      });
+
+      if (wantGodot) {
+        const effFrames = rendered.pages.flatMap((page) =>
+          page.frameIndices.map((_, localIdx) => ({
+            pagePath: `./${page.imageFilename}`,
+            x: (localIdx % page.cols) * rendered.cellW,
+            y: Math.floor(localIdx / page.cols) * rendered.cellH,
+            w: rendered.cellW,
+            h: rendered.cellH,
+          }))
+        );
+        if (effFrames.length > 0) {
+          files.push({
+            path: 'shared/effects/charge/charge.tres',
+            bytes: textEncoder.encode(
+              buildGodotSpriteFramesTres([
+                {
+                  name: GLOBAL_CHARGE_ANIM_NAME,
+                  fps: chargeFps,
+                  loop: true,
+                  frames: effFrames,
+                },
+              ])
+            ),
+          });
+        }
+      }
+
+      sharedEffects = {
+        charge: {
+          id: GLOBAL_CHARGE_SPINE_ID,
+          label: 'Aura Global de Charge (Chakra)',
+          jsonFile: rendered.jsonFile,
+          imageFile: rendered.imageFiles[0] || 'shared/effects/charge/charge.png',
+          ...(wantGodot ? { godotFramesFile: 'shared/effects/charge/charge.tres' } : {}),
+          atlasFile: 'shared/effects/charge/charge.atlas',
+          skeletonFile: 'shared/effects/charge/charge_skeleton.json',
+          blendMode: blendSummary.primaryBlendMode,
+          usesAdditive: true,
+          loop: true,
+          fps: chargeFps,
+          durationMs: rendered.durationMs,
+          anchor: {
+            x: rendered.anchor.anchorX,
+            y: rendered.anchor.anchorY,
+          },
+          ...(params.appliedToCharacters && params.appliedToCharacters.length > 0
+            ? { appliedToCharacters: Array.from(new Set(params.appliedToCharacters)).sort() }
+            : {}),
+        },
+      };
+    }
+  }
+
+  return { files, sharedEffects, sharedGodot };
+}
+
 export function mergeGameRootIndex(
   existing: GameRootIndex | null | undefined,
-  newEntries: GameIndexCharacterEntry[]
+  newEntries: GameIndexCharacterEntry[],
+  sharedMeta?: {
+    sharedEffects?: GameRootIndex['sharedEffects'];
+    sharedGodot?: GameRootIndex['sharedGodot'];
+  }
 ): GameRootIndex {
   const byId = new Map<string, GameIndexCharacterEntry>();
   if (existing?.characters && Array.isArray(existing.characters)) {
@@ -1843,10 +2203,35 @@ export function mergeGameRootIndex(
     byId.set(entry.id, entry);
   }
   const sorted = Array.from(byId.values()).sort((a, b) => a.id.localeCompare(b.id));
+
+  const prevChars = existing?.sharedEffects?.charge?.appliedToCharacters || [];
+  const nextChars = sharedMeta?.sharedEffects?.charge?.appliedToCharacters || [];
+  const mergedAppliedChars = Array.from(new Set([...prevChars, ...nextChars])).sort();
+
+  const mergedCharge = sharedMeta?.sharedEffects?.charge
+    ? {
+        ...sharedMeta.sharedEffects.charge,
+        ...(mergedAppliedChars.length > 0 ? { appliedToCharacters: mergedAppliedChars } : {}),
+      }
+    : existing?.sharedEffects?.charge;
+
+  const mergedSharedEffects =
+    mergedCharge || existing?.sharedEffects
+      ? {
+          ...(existing?.sharedEffects || {}),
+          ...(sharedMeta?.sharedEffects || {}),
+          ...(mergedCharge ? { charge: mergedCharge } : {}),
+        }
+      : undefined;
+
+  const mergedSharedGodot = sharedMeta?.sharedGodot || existing?.sharedGodot;
+
   return {
     schemaVersion: 'shinobi-phaser-index-v1',
     generatedAt: new Date().toISOString(),
     totalCharacters: sorted.length,
+    ...(mergedSharedEffects ? { sharedEffects: mergedSharedEffects } : {}),
+    ...(mergedSharedGodot ? { sharedGodot: mergedSharedGodot } : {}),
     characters: sorted,
   };
 }

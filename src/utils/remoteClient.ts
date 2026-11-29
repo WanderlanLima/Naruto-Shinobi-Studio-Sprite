@@ -32,6 +32,12 @@ import {
   readOfflineText,
   resolveOfflineAssetUrlSync,
 } from './offlineZipStore';
+import {
+  cloneGlobalChargeSkeleton,
+  GLOBAL_CHARGE_ATLAS_TEXT,
+  isGlobalChargeAtlasUrl,
+  isGlobalChargeSkeletonUrl,
+} from './globalChargeAura';
 
 const CUSTOM_PROXY_KEY = 'shinobi_cors_proxy_url';
 const LEGACY_BROKEN_PROXIES = new Set([
@@ -1027,6 +1033,15 @@ export async function fetchNinjaBundle(
       }
     }
 
+    if (isGlobalChargeAtlasUrl(atlasUrl)) {
+      if (!offlineAtlas) {
+        offlineAtlas = GLOBAL_CHARGE_ATLAS_TEXT;
+      }
+      if (!options?.skipSkeleton && !skeleton && (!skeletonUrl || isGlobalChargeSkeletonUrl(skeletonUrl))) {
+        skeleton = cloneGlobalChargeSkeleton();
+      }
+    }
+
     if (offlineAtlas) {
       const pageFilenames = parseAtlasPageFilenames(offlineAtlas);
       const pageUrls: Record<string, string> = {};
@@ -1088,6 +1103,9 @@ export async function fetchNinjaBundle(
           if (bundled.skeleton) {
             return { ...primary, skeleton: bundled.skeleton };
           }
+          if (isGlobalChargeAtlasUrl(atlasUrl)) {
+            return { ...primary, skeleton: cloneGlobalChargeSkeleton() };
+          }
         }
         return primary;
       }
@@ -1119,6 +1137,19 @@ export async function fetchNinjaBundle(
             idleFrameName: bundled.idleFrameName,
           };
         }
+        if (isGlobalChargeAtlasUrl(atlasUrl)) {
+          const pageFilenames = parseAtlasPageFilenames(GLOBAL_CHARGE_ATLAS_TEXT);
+          const pageUrls: Record<string, string> = {};
+          for (const pageFile of pageFilenames) {
+            const resolved = new URL(pageFile, atlasUrl).toString();
+            pageUrls[pageFile] = `/api/proxy?url=${encodeURIComponent(resolved)}`;
+          }
+          return {
+            atlasText: GLOBAL_CHARGE_ATLAS_TEXT,
+            skeleton: options?.skipSkeleton ? null : cloneGlobalChargeSkeleton(),
+            pageUrls,
+          };
+        }
         if (err instanceof Error && !err.message.includes('Failed to fetch')) {
           throw err;
         }
@@ -1134,6 +1165,13 @@ export async function fetchNinjaBundle(
   const idleFrameName = bundled.idleFrameName;
   const staticDiagReason = bundled.diagReason;
   let effectiveAtlasUrl = atlasUrl;
+
+  if (!atlasText && isGlobalChargeAtlasUrl(atlasUrl)) {
+    atlasText = GLOBAL_CHARGE_ATLAS_TEXT;
+    if (!options?.skipSkeleton && !skeleton) {
+      skeleton = cloneGlobalChargeSkeleton();
+    }
+  }
 
   if (!atlasText) {
     let atlasResp = await fetchTextViaRelays(atlasUrl, 7000);
@@ -1154,18 +1192,22 @@ export async function fetchNinjaBundle(
   }
 
   if (!options?.skipSkeleton && !skeleton && skeletonUrl) {
-    let skelResp = await fetchTextViaRelays(skeletonUrl, 4500);
-    if (!skelResp) {
-      const altSkel = swapSpineFolderUrl(skeletonUrl);
-      if (altSkel) {
-        skelResp = await fetchTextViaRelays(altSkel, 4500);
+    if (isGlobalChargeAtlasUrl(atlasUrl) || isGlobalChargeSkeletonUrl(skeletonUrl)) {
+      skeleton = cloneGlobalChargeSkeleton();
+    } else {
+      let skelResp = await fetchTextViaRelays(skeletonUrl, 4500);
+      if (!skelResp) {
+        const altSkel = swapSpineFolderUrl(skeletonUrl);
+        if (altSkel) {
+          skelResp = await fetchTextViaRelays(altSkel, 4500);
+        }
       }
-    }
-    if (skelResp) {
-      try {
-        skeleton = (await skelResp.json()) as SpineSkeleton;
-      } catch {
-        skeleton = null;
+      if (skelResp) {
+        try {
+          skeleton = (await skelResp.json()) as SpineSkeleton;
+        } catch {
+          skeleton = null;
+        }
       }
     }
   }

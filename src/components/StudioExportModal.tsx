@@ -38,6 +38,11 @@ export interface StudioExportModalProps {
   onExportMaxResChange: (val: 2048 | 1024 | 512) => void;
   includePassiveAura: boolean;
   onIncludePassiveAuraChange: (val: boolean) => void;
+  hasChargeAnim?: boolean;
+  includeGlobalChargeAura: boolean;
+  onIncludeGlobalChargeAuraChange: (val: boolean) => void;
+  includeGodot: boolean;
+  onIncludeGodotChange: (val: boolean) => void;
   includeSkillIcons: boolean;
   onIncludeSkillIconsChange: (val: boolean) => void;
   includeVideosAndAudio: boolean;
@@ -88,6 +93,11 @@ export function StudioExportModal({
   onExportMaxResChange,
   includePassiveAura,
   onIncludePassiveAuraChange,
+  hasChargeAnim = false,
+  includeGlobalChargeAura,
+  onIncludeGlobalChargeAuraChange,
+  includeGodot,
+  onIncludeGodotChange,
   includeSkillIcons,
   onIncludeSkillIconsChange,
   includeVideosAndAudio,
@@ -114,6 +124,7 @@ export function StudioExportModal({
     !includeEffects &&
     !includeAnimPngs &&
     !includeAnimGifs &&
+    !includeGlobalChargeAura &&
     !includeVideosAndAudio &&
     !includeSkillIcons &&
     !includeArtworks;
@@ -212,7 +223,9 @@ export function StudioExportModal({
             {[
               includeOriginals ? 'Originais Spine' : null,
               includeEffects ? 'Partículas e Combate JSON' : null,
+              includeGlobalChargeAura ? 'Aura charge global' : null,
               includeAnimPngs ? `Sheets + JSON pivô/ms (${exportFps} FPS)` : null,
+              includeGodot && includeAnimPngs ? 'Godot 4 (.tscn/.tres/.gd)' : null,
               includeAnimGifs ? `GIFs (${exportFps} FPS)` : null,
               includeVideosAndAudio ? 'Vídeos e Áudios' : null,
               includeSkillIcons ? `${skillIconCount} ícones` : null,
@@ -400,6 +413,44 @@ export function StudioExportModal({
                       </div>
                     </label>
                   )}
+
+                  <label className="flex items-start gap-2.5 p-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={Boolean(progress)}
+                      checked={includeGlobalChargeAura}
+                      onChange={(e) => onIncludeGlobalChargeAuraChange(e.target.checked)}
+                      className="mt-0.5 accent-orange-500"
+                    />
+                    <div>
+                      <div className="font-medium text-slate-100">
+                        Aura global de chakra (charge)
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {hasChargeAnim
+                          ? 'Exporta o pacote reutilizável em particulas/charge/ (JSON/SpriteFrames) e compõe nas animações charge.'
+                          : 'Exporta o pacote global reutilizável em particulas/charge/ (JSON + SpriteFrames Godot) para outros jogos.'}
+                      </div>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 p-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={Boolean(progress)}
+                      checked={includeGodot}
+                      onChange={(e) => onIncludeGodotChange(e.target.checked)}
+                      className="mt-0.5 accent-orange-500"
+                    />
+                    <div>
+                      <div className="font-medium text-slate-100">
+                        Cena e recursos Godot 4 (.tscn / .tres / .gd)
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Gera <span className="font-mono">godot/&lt;id&gt;.tscn</span>, <span className="font-mono">SpriteFrames .tres</span>, material Additive e <span className="font-mono">ShinobiCharacterPlayer.gd</span>.
+                      </div>
+                    </div>
+                  </label>
 
                   <label className="flex items-start gap-2.5 p-3 cursor-pointer">
                     <input

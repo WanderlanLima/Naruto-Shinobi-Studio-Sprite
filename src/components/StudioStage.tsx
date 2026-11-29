@@ -85,6 +85,14 @@ import {
   getLatestExportCheckpoint,
   type ExportCheckpointJobMeta,
 } from '../utils/exportCheckpointStore';
+import {
+  buildGlobalChargeUrls,
+  createGlobalChargeEffectRef,
+  findChargeAnimationNames,
+  GLOBAL_CHARGE_SPINE_ID,
+  isChargeAnimationName,
+  shouldAttachGlobalChargeAura,
+} from '../utils/globalChargeAura';
 import { getNinjaOfflineCoverage, useOfflineZipState } from '../utils/offlineZipStore';
 import {
   markNinjaExported,
@@ -274,6 +282,8 @@ interface SavedStudioPrefs {
   completeIncludeAnimPngs: boolean;
   completeIncludeAnimGifs: boolean;
   completeIncludePassiveAura: boolean;
+  completeIncludeGlobalChargeAura: boolean;
+  completeIncludeGodot: boolean;
   completeIncludeVideosAndAudio: boolean;
   completeIncludeSkillIcons: boolean;
   completeIncludeArtworks: boolean;
@@ -295,6 +305,8 @@ const DEFAULT_STUDIO_PREFS: SavedStudioPrefs = {
   completeIncludeAnimPngs: true,
   completeIncludeAnimGifs: true,
   completeIncludePassiveAura: true,
+  completeIncludeGlobalChargeAura: true,
+  completeIncludeGodot: true,
   completeIncludeVideosAndAudio: true,
   completeIncludeSkillIcons: true,
   completeIncludeArtworks: true,
@@ -371,6 +383,14 @@ function loadStudioPrefs(): SavedStudioPrefs {
         typeof p.completeIncludePassiveAura === 'boolean'
           ? p.completeIncludePassiveAura
           : DEFAULT_STUDIO_PREFS.completeIncludePassiveAura,
+      completeIncludeGlobalChargeAura:
+        typeof p.completeIncludeGlobalChargeAura === 'boolean'
+          ? p.completeIncludeGlobalChargeAura
+          : DEFAULT_STUDIO_PREFS.completeIncludeGlobalChargeAura,
+      completeIncludeGodot:
+        typeof p.completeIncludeGodot === 'boolean'
+          ? p.completeIncludeGodot
+          : DEFAULT_STUDIO_PREFS.completeIncludeGodot,
       completeIncludeVideosAndAudio:
         typeof p.completeIncludeVideosAndAudio === 'boolean'
           ? p.completeIncludeVideosAndAudio
@@ -475,6 +495,12 @@ export function StudioStage({
   const [completeIncludePassiveAura, setCompleteIncludePassiveAura] = useState(
     initPrefs.completeIncludePassiveAura
   );
+  const [completeIncludeGlobalChargeAura, setCompleteIncludeGlobalChargeAura] = useState(
+    initPrefs.completeIncludeGlobalChargeAura
+  );
+  const [completeIncludeGodot, setCompleteIncludeGodot] = useState(
+    initPrefs.completeIncludeGodot
+  );
   const [completeIncludeVideosAndAudio, setCompleteIncludeVideosAndAudio] = useState(
     initPrefs.completeIncludeVideosAndAudio
   );
@@ -503,6 +529,8 @@ export function StudioStage({
     completeIncludeAnimPngs &&
     !completeIncludeAnimGifs &&
     completeIncludePassiveAura &&
+    completeIncludeGlobalChargeAura &&
+    completeIncludeGodot &&
     completeIncludeVideosAndAudio &&
     completeIncludeSkillIcons &&
     completeIncludeArtworks &&
@@ -515,6 +543,8 @@ export function StudioStage({
         completeIncludeAnimPngs &&
         completeIncludeAnimGifs &&
         completeIncludePassiveAura &&
+        completeIncludeGlobalChargeAura &&
+        completeIncludeGodot &&
         completeIncludeVideosAndAudio &&
         completeIncludeSkillIcons &&
         completeIncludeArtworks &&
@@ -527,6 +557,8 @@ export function StudioStage({
         !completeIncludeAnimPngs &&
         completeIncludeAnimGifs &&
         completeIncludePassiveAura &&
+        completeIncludeGlobalChargeAura &&
+        !completeIncludeGodot &&
         completeIncludeVideosAndAudio &&
         completeIncludeSkillIcons &&
         completeIncludeArtworks &&
@@ -538,6 +570,7 @@ export function StudioStage({
   const applyExportPreset = (preset: 'engine' | 'complete' | 'preview') => {
     setCompleteEffectScope('all');
     setCompleteIncludePassiveAura(true);
+    setCompleteIncludeGlobalChargeAura(true);
     setCompleteIncludeVideosAndAudio(true);
     setCompleteIncludeSkillIcons(true);
     setCompleteIncludeArtworks(true);
@@ -545,6 +578,7 @@ export function StudioStage({
       setCompleteIncludeOriginals(true);
       setCompleteIncludeEffects(true);
       setCompleteIncludeAnimPngs(true);
+      setCompleteIncludeGodot(true);
       setCompleteIncludeAnimGifs(false);
       setCompleteExportFps(24);
       setCompleteExportMaxRes(2048);
@@ -552,6 +586,7 @@ export function StudioStage({
       setCompleteIncludeOriginals(true);
       setCompleteIncludeEffects(true);
       setCompleteIncludeAnimPngs(true);
+      setCompleteIncludeGodot(true);
       setCompleteIncludeAnimGifs(true);
       setCompleteGifBg('transparent');
       setCompleteExportFps(24);
@@ -560,6 +595,7 @@ export function StudioStage({
       setCompleteIncludeOriginals(false);
       setCompleteIncludeEffects(false);
       setCompleteIncludeAnimPngs(false);
+      setCompleteIncludeGodot(false);
       setCompleteIncludeAnimGifs(true);
       setCompleteGifBg('transparent');
       setCompleteExportFps(15);
@@ -594,6 +630,9 @@ export function StudioStage({
   const [loadingPassiveAura, setLoadingPassiveAura] = useState(false);
   const [showPassiveAura, setShowPassiveAura] = useState(true);
   const [passiveAuraPhase, setPassiveAuraPhase] = useState<'loop' | 'intro' | 'outro'>('loop');
+  const [globalChargeBundle, setGlobalChargeBundle] = useState<LoadedEffectBundle | null>(null);
+  const [loadingGlobalCharge, setLoadingGlobalCharge] = useState(false);
+  const [showGlobalChargeAura, setShowGlobalChargeAura] = useState(true);
 
   // Audio & Ultimate MP4 cutscene state
   const [soundMuted, setSoundMuted] = useState(initPrefs.soundMuted);
@@ -628,6 +667,8 @@ export function StudioStage({
         completeIncludeAnimPngs,
         completeIncludeAnimGifs,
         completeIncludePassiveAura,
+        completeIncludeGlobalChargeAura,
+        completeIncludeGodot,
         completeIncludeVideosAndAudio,
         completeIncludeSkillIcons,
         completeIncludeArtworks,
@@ -652,6 +693,8 @@ export function StudioStage({
     completeIncludeAnimPngs,
     completeIncludeAnimGifs,
     completeIncludePassiveAura,
+    completeIncludeGlobalChargeAura,
+    completeIncludeGodot,
     completeIncludeVideosAndAudio,
     completeIncludeSkillIcons,
     completeIncludeArtworks,
@@ -758,6 +801,7 @@ export function StudioStage({
       }
       setShowPassiveAura(true);
       setPassiveAuraPhase('loop');
+      setShowGlobalChargeAura(true);
       animTimeRef.current = 0;
     }
     setLoading(true);
@@ -766,6 +810,7 @@ export function StudioStage({
     setCompanionEffects([]);
     setMediaProfile(null);
     setPassiveAuraBundle(null);
+    setGlobalChargeBundle(null);
     setActiveVideoOverlay(null);
     setVideoAutoplayMuted(false);
     setPlayingVoiceKey(null);
@@ -968,6 +1013,41 @@ export function StudioStage({
     };
   }, [ninja, mediaProfile, offlineMediaScope]);
 
+  const chargeAnimNames = useMemo(() => findChargeAnimationNames(skeleton), [skeleton]);
+
+  // Load shared global chakra charge aura (acervo/asset/spine/charge.*) whenever the character has charge* animations
+  useEffect(() => {
+    if (
+      !ninja ||
+      !skeleton ||
+      ninja.id.toLowerCase() === GLOBAL_CHARGE_SPINE_ID ||
+      chargeAnimNames.length === 0
+    ) {
+      setGlobalChargeBundle(null);
+      setLoadingGlobalCharge(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingGlobalCharge(true);
+    let origin: string | undefined;
+    try {
+      origin = new URL(ninja.atlasUrl).origin;
+    } catch {
+      origin = undefined;
+    }
+    const urls = buildGlobalChargeUrls(origin);
+    void loadEffectBundle(ninja.atlasUrl, GLOBAL_CHARGE_SPINE_ID, urls, offlineMediaScope)
+      .then((bundle) => {
+        if (!cancelled) setGlobalChargeBundle(bundle);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingGlobalCharge(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ninja, skeleton, chargeAnimNames, offlineMediaScope]);
+
   // Discover & load companion Spine particle bundles (<id>_ground, <id>_effect, <id>_highteffect)
   // used by ~155 classic ninjas whose animations synchronize with same-named animations in companion files.
   useEffect(() => {
@@ -1160,13 +1240,61 @@ export function StudioStage({
     [companionEffectRefsMap, selectedAnim]
   );
 
-  const combinedTimelineEffectRefs = useMemo(
+  const hasCompanionCharge = useMemo(
+    () => activeCompanionRefs.some((r) => isChargeAnimationName(r.animName)),
+    [activeCompanionRefs]
+  );
+
+  const activeNeedsGlobalCharge = useMemo(
     () =>
+      Boolean(
+        ninja &&
+          ninja.id.toLowerCase() !== GLOBAL_CHARGE_SPINE_ID &&
+          shouldAttachGlobalChargeAura(selectedAnim, rawEffectRefs, hasCompanionCharge)
+      ),
+    [ninja, selectedAnim, rawEffectRefs, hasCompanionCharge]
+  );
+
+  const globalChargeTimelineRef = useMemo(
+    () => (activeNeedsGlobalCharge ? createGlobalChargeEffectRef(0) : null),
+    [activeNeedsGlobalCharge]
+  );
+
+  const combinedTimelineEffectRefs = useMemo(() => {
+    const base =
       activeCompanionRefs.length > 0
         ? [...activeCompanionRefs, ...rawEffectRefs]
-        : rawEffectRefs,
-    [activeCompanionRefs, rawEffectRefs]
-  );
+        : rawEffectRefs;
+    return globalChargeTimelineRef ? [...base, globalChargeTimelineRef] : base;
+  }, [activeCompanionRefs, rawEffectRefs, globalChargeTimelineRef]);
+
+  const globalChargeLayers = useMemo<CompositeSpineLayer[]>(() => {
+    if (
+      effectMode === 'base' ||
+      !showGlobalChargeAura ||
+      !activeNeedsGlobalCharge ||
+      !globalChargeBundle
+    ) {
+      return [];
+    }
+    const available = Object.keys(globalChargeBundle.skeleton.animations || {});
+    const targetAnim =
+      available.find((a) => a.toLowerCase() === GLOBAL_CHARGE_SPINE_ID) || available[0];
+    if (!targetAnim) return [];
+    return [
+      {
+        spineId: GLOBAL_CHARGE_SPINE_ID,
+        skeleton: globalChargeBundle.skeleton,
+        animName: targetAnim,
+        regionCanvasMap: globalChargeBundle.regionCanvasMap,
+        startTime: 0,
+        duration: getAnimationDuration(globalChargeBundle.skeleton, targetAnim),
+        layer: 'front',
+        loop: true,
+        isSelfOrScreen: true,
+      },
+    ];
+  }, [effectMode, showGlobalChargeAura, activeNeedsGlobalCharge, globalChargeBundle]);
 
   const companionCompositeLayers = useMemo<CompositeSpineLayer[]>(() => {
     if (effectMode === 'base' || companionEffects.length === 0 || !selectedAnim) return [];
@@ -1194,11 +1322,20 @@ export function StudioStage({
   }, [effectMode, companionEffects, selectedAnim, effectiveAnim]);
 
   const allCompositeLayers = useMemo<CompositeSpineLayer[]>(() => {
-    if (passiveAuraLayers.length === 0 && companionCompositeLayers.length === 0) {
+    if (
+      passiveAuraLayers.length === 0 &&
+      companionCompositeLayers.length === 0 &&
+      globalChargeLayers.length === 0
+    ) {
       return compositeLayers;
     }
-    return [...passiveAuraLayers, ...companionCompositeLayers, ...compositeLayers];
-  }, [passiveAuraLayers, companionCompositeLayers, compositeLayers]);
+    return [
+      ...passiveAuraLayers,
+      ...companionCompositeLayers,
+      ...compositeLayers,
+      ...globalChargeLayers,
+    ];
+  }, [passiveAuraLayers, companionCompositeLayers, compositeLayers, globalChargeLayers]);
 
   // Load companion Spine power/particle bundles for the selected animation
   useEffect(() => {
@@ -2105,6 +2242,8 @@ export function StudioStage({
           includeAnimPngsAndSheets: completeIncludeAnimPngs,
           includeAnimGifs: completeIncludeAnimGifs,
           includePassiveAura: completeIncludePassiveAura,
+          includeGlobalChargeAura: completeIncludeGlobalChargeAura,
+          includeGodot: completeIncludeGodot,
           includeVideosAndAudio: completeIncludeVideosAndAudio,
           includeSkillIcons: completeIncludeSkillIcons,
           includeCharacterArtworks: completeIncludeArtworks,
@@ -2146,6 +2285,8 @@ export function StudioStage({
       includeAnimPngsAndSheets: completeIncludeAnimPngs,
       includeAnimGifs: completeIncludeAnimGifs,
       includePassiveAura: completeIncludePassiveAura,
+      includeGlobalChargeAura: completeIncludeGlobalChargeAura,
+      includeGodot: completeIncludeGodot,
       includeVideosAndAudio: completeIncludeVideosAndAudio,
       includeSkillIcons: completeIncludeSkillIcons,
       includeCharacterArtworks: completeIncludeArtworks,
@@ -2703,6 +2844,23 @@ export function StudioStage({
                           </button>
                         )}
 
+                        {activeNeedsGlobalCharge && (
+                          <button
+                            type="button"
+                            onClick={() => setShowGlobalChargeAura((v) => !v)}
+                            aria-pressed={showGlobalChargeAura}
+                            title="Aura global de carregamento de chakra (charge)"
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              showGlobalChargeAura
+                                ? 'border-cyan-500/60 bg-cyan-500/20 text-cyan-200'
+                                : 'border-white/[0.08] bg-[#090B10] text-slate-400 hover:text-slate-100'
+                            }`}
+                          >
+                            <Sparkles className="h-3 w-3 text-cyan-400" aria-hidden="true" />
+                            <span>Aura Charge</span>
+                          </button>
+                        )}
+
                         {mediaProfile?.passiveAura && (
                           <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#090B10] p-0.5">
                             <button
@@ -2870,9 +3028,14 @@ export function StudioStage({
                           )}
                         </div>
 
-                        {(loadingEffects || loadingCompanionEffects || loadingPassiveAura) && (
+                        {(loadingEffects ||
+                          loadingCompanionEffects ||
+                          loadingPassiveAura ||
+                          loadingGlobalCharge) && (
                           <span className="text-[11px] text-slate-400 font-mono whitespace-nowrap">
-                            {loadingPassiveAura ? 'Carregando aura...' : 'Carregando efeitos...'}
+                            {loadingPassiveAura || loadingGlobalCharge
+                              ? 'Carregando aura...'
+                              : 'Carregando efeitos...'}
                           </span>
                         )}
                         {!loadingEffects && !loadingCompanionEffects && effectLoadError && (
@@ -4003,6 +4166,11 @@ export function StudioStage({
         onExportMaxResChange={setCompleteExportMaxRes}
         includePassiveAura={completeIncludePassiveAura}
         onIncludePassiveAuraChange={setCompleteIncludePassiveAura}
+        hasChargeAnim={chargeAnimNames.length > 0}
+        includeGlobalChargeAura={completeIncludeGlobalChargeAura}
+        onIncludeGlobalChargeAuraChange={setCompleteIncludeGlobalChargeAura}
+        includeGodot={completeIncludeGodot}
+        onIncludeGodotChange={setCompleteIncludeGodot}
         includeSkillIcons={completeIncludeSkillIcons}
         onIncludeSkillIconsChange={setCompleteIncludeSkillIcons}
         includeVideosAndAudio={completeIncludeVideosAndAudio}

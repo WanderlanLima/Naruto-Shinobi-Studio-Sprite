@@ -31,6 +31,8 @@ export function TermuxBatchExportModal({
   const [includeOriginalAndFrames, setIncludeOriginalAndFrames] = useState(true);
   const [includeLinkedEffects, setIncludeLinkedEffects] = useState(true);
   const [includePassiveAura, setIncludePassiveAura] = useState(true);
+  const [includeGlobalChargeAura, setIncludeGlobalChargeAura] = useState(true);
+  const [includeGodot, setIncludeGodot] = useState(true);
   const [includeVideosAndAudio, setIncludeVideosAndAudio] = useState(true);
   const [includeSkillIcons, setIncludeSkillIcons] = useState(true);
   const [includeCharacterArtworks, setIncludeCharacterArtworks] = useState(true);
@@ -52,6 +54,8 @@ export function TermuxBatchExportModal({
       setIncludeAnimPngsAndSheets(true);
       setIncludeAnimGifs(false);
       setIncludePassiveAura(true);
+      setIncludeGlobalChargeAura(true);
+      setIncludeGodot(true);
       setIncludeVideosAndAudio(true);
       setIncludeSkillIcons(true);
       setIncludeCharacterArtworks(true);
@@ -64,6 +68,8 @@ export function TermuxBatchExportModal({
       setIncludeAnimPngsAndSheets(true);
       setIncludeAnimGifs(true);
       setIncludePassiveAura(true);
+      setIncludeGlobalChargeAura(true);
+      setIncludeGodot(true);
       setIncludeVideosAndAudio(true);
       setIncludeSkillIcons(true);
       setIncludeCharacterArtworks(true);
@@ -76,6 +82,8 @@ export function TermuxBatchExportModal({
       setIncludeAnimPngsAndSheets(false);
       setIncludeAnimGifs(true);
       setIncludePassiveAura(true);
+      setIncludeGlobalChargeAura(true);
+      setIncludeGodot(false);
       setIncludeVideosAndAudio(false);
       setIncludeSkillIcons(false);
       setIncludeCharacterArtworks(true);
@@ -96,6 +104,8 @@ export function TermuxBatchExportModal({
       includeAnimPngsAndSheets,
       includeAnimGifs,
       includePassiveAura,
+      includeGlobalChargeAura,
+      includeGodot,
       includeVideosAndAudio,
       includeSkillIcons,
       includeCharacterArtworks,
@@ -161,7 +171,7 @@ export function TermuxBatchExportModal({
                   {
                     id: 'engine',
                     title: 'Game Engine',
-                    desc: 'Spritesheets + JSON pivô/eventos, áudios, vídeos e artes (1024px)',
+                    desc: 'Spritesheets + JSON + Godot 4 (.tscn/.tres), áudios, vídeos e artes (1024px)',
                   },
                   {
                     id: 'complete',
@@ -295,6 +305,24 @@ export function TermuxBatchExportModal({
                     className="accent-orange-500"
                   />
                   Artes PNG + Ícones
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeGlobalChargeAura}
+                    onChange={(e) => setIncludeGlobalChargeAura(e.target.checked)}
+                    className="accent-orange-500"
+                  />
+                  Aura global charge
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeGodot}
+                    onChange={(e) => setIncludeGodot(e.target.checked)}
+                    className="accent-orange-500"
+                  />
+                  Godot 4 (.tscn/.tres)
                 </label>
               </div>
             </div>

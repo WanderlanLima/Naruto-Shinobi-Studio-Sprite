@@ -1361,6 +1361,8 @@ async function ensureBackupManifestPack(catalog, cachedTables) {
       if (
         lower.startsWith('noe_') ||
         lower.startsWith('efeito_') ||
+        /^charge\.(atlas|json|webp|png|jpe?g)$/i.test(lower) ||
+        /^tongyongtexie\.(atlas|json|webp|png|jpe?g)$/i.test(lower) ||
         /_effect\d*\.(atlas|json|webp|png|jpe?g)$/i.test(lower) ||
         /_highteffect\d*\.(atlas|json|webp|png|jpe?g)$/i.test(lower) ||
         /_ground\d*\.(atlas|json|webp|png|jpe?g)$/i.test(lower)

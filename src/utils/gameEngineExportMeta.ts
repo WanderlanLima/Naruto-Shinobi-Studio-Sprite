@@ -56,6 +56,9 @@ export interface AnimationEventsTimelineMs {
     blendMode?: SpineBlendModeName;
     blendModes?: SpineBlendModeName[];
     usesAdditive?: boolean;
+    loop?: boolean;
+    isGlobalSharedEffect?: boolean;
+    sharedEffectRef?: string;
     referenceViewport?: ScreenEffectFraming['referenceViewport'];
     focalBounds?: ScreenEffectFraming['focalBounds'];
   }>;
@@ -158,7 +161,12 @@ export function buildAnimationEventsTimelineMs(
           blendModes: blend.blendModes,
           usesAdditive: blend.usesAdditive,
         }
-      : {};
+      : ref.blendMode || typeof ref.usesAdditive === 'boolean'
+        ? {
+            ...(ref.blendMode ? { blendMode: ref.blendMode, blendModes: [ref.blendMode] } : {}),
+            ...(typeof ref.usesAdditive === 'boolean' ? { usesAdditive: ref.usesAdditive } : {}),
+          }
+        : {};
     const placementMeta = {
       ...(ref.targets && ref.targets.length > 0 ? { targets: ref.targets } : {}),
       ...(ref.space ? { space: ref.space } : {}),
@@ -179,6 +187,9 @@ export function buildAnimationEventsTimelineMs(
         ...(typeof ref.cena === 'number' ? { cena: ref.cena } : {}),
         ...placementMeta,
         ...blendMeta,
+        ...(ref.loop ? { loop: true } : {}),
+        ...(ref.isGlobalSharedEffect ? { isGlobalSharedEffect: true } : {}),
+        ...(ref.sharedEffectRef ? { sharedEffectRef: ref.sharedEffectRef } : {}),
         ...(isTela5 && framing
           ? {
               referenceViewport: framing.referenceViewport,
@@ -286,6 +297,8 @@ export function buildGameEngineSpritesheetJson(params: {
   emitterPoints?: FrameEmitterPoint[];
   emitterBone?: string | null;
   blendSummary?: SkeletonBlendSummary | null;
+  loop?: boolean;
+  isGlobalSharedEffect?: boolean;
 }): string {
   const sheetW = params.cols * params.cellW;
   const sheetH = params.rows * params.cellH;
@@ -363,6 +376,8 @@ export function buildGameEngineSpritesheetJson(params: {
           note: 'Coordenadas dos pes do ninja (origem Spine 0,0) na celula para alinhamento no chao em Phaser, Godot e Unity.',
         },
         eventsMs: params.events,
+        ...(typeof params.loop === 'boolean' ? { loop: params.loop } : {}),
+        ...(params.isGlobalSharedEffect ? { isGlobalSharedEffect: true } : {}),
         ...(params.blendSummary
           ? {
               blendMode: params.blendSummary.primaryBlendMode,

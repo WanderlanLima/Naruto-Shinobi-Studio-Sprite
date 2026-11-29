@@ -25,6 +25,7 @@ import {
 } from '../utils/completeCharacterExporter';
 import {
   buildGameExportForNinja,
+  buildSharedGameRootAssets,
   downloadSplitGameExportZips,
   mergeGameRootIndex,
   type GameExportFile,
@@ -71,6 +72,8 @@ interface SavedGameExportPrefs {
   includeAudio: boolean;
   includeVideos: boolean;
   includeGifs: boolean;
+  includeGlobalChargeAura: boolean;
+  includeGodot: boolean;
   fps: number;
 }
 
@@ -98,6 +101,9 @@ function loadPrefs(): SavedGameExportPrefs {
         includeAudio: typeof p.includeAudio === 'boolean' ? p.includeAudio : true,
         includeVideos: typeof p.includeVideos === 'boolean' ? p.includeVideos : false,
         includeGifs: typeof p.includeGifs === 'boolean' ? p.includeGifs : false,
+        includeGlobalChargeAura:
+          typeof p.includeGlobalChargeAura === 'boolean' ? p.includeGlobalChargeAura : true,
+        includeGodot: typeof p.includeGodot === 'boolean' ? p.includeGodot : true,
         fps: typeof p.fps === 'number' && p.fps >= 8 && p.fps <= 60 ? p.fps : 24,
       };
     }
@@ -113,6 +119,8 @@ function loadPrefs(): SavedGameExportPrefs {
     includeAudio: true,
     includeVideos: false,
     includeGifs: false,
+    includeGlobalChargeAura: true,
+    includeGodot: true,
     fps: 24,
   };
 }
@@ -167,11 +175,15 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
     return saved ? new Set(saved.selectedIds) : new Set();
   });
 
-  // Export options (defaults: effects YES, audio YES, videos NO, gifs NO)
+  // Export options (defaults: effects YES, audio YES, global charge YES, godot YES, videos NO, gifs NO)
   const [includeEffects, setIncludeEffects] = useState(initialPrefs.current.includeEffects);
   const [includeAudio, setIncludeAudio] = useState(initialPrefs.current.includeAudio);
   const [includeVideos, setIncludeVideos] = useState(initialPrefs.current.includeVideos);
   const [includeGifs, setIncludeGifs] = useState(initialPrefs.current.includeGifs);
+  const [includeGlobalChargeAura, setIncludeGlobalChargeAura] = useState(
+    initialPrefs.current.includeGlobalChargeAura
+  );
+  const [includeGodot, setIncludeGodot] = useState(initialPrefs.current.includeGodot);
   const [fps, setFps] = useState(initialPrefs.current.fps);
 
   // GitHub fields (token strictly in memory by default, or localStorage only if user checks the box)
@@ -224,6 +236,8 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
         includeAudio,
         includeVideos,
         includeGifs,
+        includeGlobalChargeAura,
+        includeGodot,
         fps,
       };
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(payload));
@@ -239,6 +253,8 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
     includeAudio,
     includeVideos,
     includeGifs,
+    includeGlobalChargeAura,
+    includeGodot,
     fps,
   ]);
 
@@ -340,6 +356,8 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
     includeAudio,
     includeVideos,
     includeGifs,
+    includeGlobalChargeAura,
+    includeGodot,
     fps,
   };
 
@@ -417,6 +435,23 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
         controller.signal
       );
 
+      let sharedAssetsUploaded = false;
+      const appliedGlobalChargeIds: string[] = [];
+      const firstOrigin = (() => {
+        try {
+          return pendingNinjas[0]?.atlasUrl ? new URL(pendingNinjas[0].atlasUrl).origin : undefined;
+        } catch {
+          return undefined;
+        }
+      })();
+      const sharedRoot = await buildSharedGameRootAssets({
+        origin: firstOrigin,
+        includeGlobalChargeAura,
+        includeGodot,
+        effectCache,
+        signal: controller.signal,
+      });
+
       for (let i = 0; i < pendingNinjas.length; i++) {
         if (controller.signal.aborted) {
           throw new DOMException('Envio cancelado.', 'AbortError');
@@ -437,6 +472,9 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
         if (built.skippedWarnings.length > 0) {
           setWarnings((prev) => [...prev, ...built.skippedWarnings]);
         }
+        if (built.usedGlobalCharge) {
+          appliedGlobalChargeIds.push(built.characterIdSlug);
+        }
 
         // Update index.json with all characters exported so far
         const existingIdxPos = accumulatedIndexEntries.findIndex(
@@ -445,16 +483,31 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
         if (existingIdxPos >= 0) accumulatedIndexEntries[existingIdxPos] = built.indexEntry;
         else accumulatedIndexEntries.push(built.indexEntry);
 
-        const mergedIndex = mergeGameRootIndex(existingRepoIndex, accumulatedIndexEntries);
+        const nextSharedEffects =
+          sharedRoot.sharedEffects?.charge && appliedGlobalChargeIds.length > 0
+            ? {
+                charge: {
+                  ...sharedRoot.sharedEffects.charge,
+                  appliedToCharacters: Array.from(new Set(appliedGlobalChargeIds)).sort(),
+                },
+              }
+            : sharedRoot.sharedEffects;
+
+        const mergedIndex = mergeGameRootIndex(existingRepoIndex, accumulatedIndexEntries, {
+          sharedEffects: nextSharedEffects,
+          sharedGodot: sharedRoot.sharedGodot,
+        });
         const indexBytes = new TextEncoder().encode(JSON.stringify(mergedIndex, null, 2));
 
         const docBytes = new TextEncoder().encode(buildExportDocumentationMarkdown('game'));
 
         const filesToCommit: GameExportFile[] = [
+          ...(!sharedAssetsUploaded ? sharedRoot.files : []),
           ...built.files,
           { path: 'index.json', bytes: indexBytes },
           { path: 'DOCUMENTACAO_EXPORTACAO.md', bytes: docBytes },
         ];
+        sharedAssetsUploaded = true;
 
         const uploadRes = await uploadFilesBatchToGitHub(
           session,
@@ -542,6 +595,7 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
     const allFiles: GameExportFile[] = [];
     const seenPaths = new Set<string>();
     const indexEntries: GameIndexCharacterEntry[] = [];
+    const appliedGlobalChargeIds: string[] = [];
 
     try {
       for (let i = 0; i < selectedNinjas.length; i++) {
@@ -562,6 +616,9 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
         if (built.skippedWarnings.length > 0) {
           setWarnings((prev) => [...prev, ...built.skippedWarnings]);
         }
+        if (built.usedGlobalCharge) {
+          appliedGlobalChargeIds.push(built.characterIdSlug);
+        }
 
         for (const f of built.files) {
           if (seenPaths.has(f.path)) continue;
@@ -580,7 +637,43 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
         indexEntries.push(built.indexEntry);
       }
 
-      const rootIndex = mergeGameRootIndex(null, indexEntries);
+      const firstOrigin = (() => {
+        try {
+          return selectedNinjas[0]?.atlasUrl
+            ? new URL(selectedNinjas[0].atlasUrl).origin
+            : undefined;
+        } catch {
+          return undefined;
+        }
+      })();
+      const sharedRoot = await buildSharedGameRootAssets({
+        origin: firstOrigin,
+        includeGlobalChargeAura,
+        includeGodot,
+        appliedToCharacters: appliedGlobalChargeIds,
+        effectCache,
+        signal: controller.signal,
+      });
+
+      for (const f of sharedRoot.files) {
+        if (seenPaths.has(f.path)) continue;
+        seenPaths.add(f.path);
+        allFiles.push(f);
+        setFileRecords((prev) => [
+          ...prev,
+          {
+            path: f.path,
+            repoPath: f.path,
+            size: f.bytes.byteLength,
+            status: 'uploaded',
+          },
+        ]);
+      }
+
+      const rootIndex = mergeGameRootIndex(null, indexEntries, {
+        sharedEffects: sharedRoot.sharedEffects,
+        sharedGodot: sharedRoot.sharedGodot,
+      });
       const indexBytes = new TextEncoder().encode(JSON.stringify(rootIndex, null, 2));
       const docBytes = new TextEncoder().encode(buildExportDocumentationMarkdown('game'));
       allFiles.push({ path: 'index.json', bytes: indexBytes });
@@ -961,6 +1054,38 @@ export function GameExportView({ ninjas, isOfflineMode }: GameExportViewProps) {
                   <span className="font-medium text-slate-100">Incluir GIFs</span>
                   <span className="block text-[11px] text-slate-400">
                     Padrão: desligado (Phaser 3 usa apenas PNG + JSON)
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex min-h-[44px] items-start gap-2.5 rounded-lg border border-white/[0.06] bg-[#090B10] p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeGlobalChargeAura}
+                  disabled={running}
+                  onChange={(e) => setIncludeGlobalChargeAura(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-orange-500"
+                />
+                <span>
+                  <span className="font-medium text-slate-100">Aura Global de Charge</span>
+                  <span className="block text-[11px] text-slate-400">
+                    Exporta shared/effects/charge/ (additive) reutilizável e mapeado
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex min-h-[44px] items-start gap-2.5 rounded-lg border border-white/[0.06] bg-[#090B10] p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeGodot}
+                  disabled={running}
+                  onChange={(e) => setIncludeGodot(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-orange-500"
+                />
+                <span>
+                  <span className="font-medium text-slate-100">Pacote nativo Godot 4</span>
+                  <span className="block text-[11px] text-slate-400">
+                    Gera SpriteFrames .tres, cenas .tscn e controlador .gd prontos
                   </span>
                 </span>
               </label>

@@ -150,6 +150,10 @@ export interface SpineCommandEffectRef {
   cena?: number;
   targets?: string[];
   space?: EffectPlacementSpace;
+  isGlobalSharedEffect?: boolean;
+  sharedEffectRef?: string;
+  blendMode?: SpineBlendModeName;
+  usesAdditive?: boolean;
   rawCommand: string;
 }
 
