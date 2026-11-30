@@ -45,6 +45,7 @@ import type {
 } from '../types/sprite';
 import {
   buildRegionSpriteMap,
+  computeAnimationWorldBounds,
   computeCompositeAnimationWorldBounds,
   computeNativeExportCellSize,
   downloadBlob,
@@ -54,6 +55,7 @@ import {
   exportFramesAsZip,
   extractSpineAudioRefs,
   extractSpineEffectRefs,
+  extractSpineShowFeatureRefs,
   extractSpineVideoRefs,
   findMatchingCompanionAnimName,
   getAnimationDuration,
@@ -618,6 +620,7 @@ export function StudioStage({
 
   const [effectMode, setEffectMode] = useState<'powers' | 'all' | 'base'>(initPrefs.effectMode);
   const [compositeLayers, setCompositeLayers] = useState<CompositeSpineLayer[]>([]);
+  const [showFeatureLayers, setShowFeatureLayers] = useState<CompositeSpineLayer[]>([]);
   const [companionEffects, setCompanionEffects] = useState<
     Array<{ descriptor: CompanionEffectDescriptor; bundle: LoadedEffectBundle }>
   >([]);
@@ -1326,7 +1329,8 @@ export function StudioStage({
     if (
       passiveAuraLayers.length === 0 &&
       companionCompositeLayers.length === 0 &&
-      globalChargeLayers.length === 0
+      globalChargeLayers.length === 0 &&
+      showFeatureLayers.length === 0
     ) {
       return compositeLayers;
     }
@@ -1335,8 +1339,64 @@ export function StudioStage({
       ...companionCompositeLayers,
       ...compositeLayers,
       ...globalChargeLayers,
+      ...showFeatureLayers,
     ];
-  }, [passiveAuraLayers, companionCompositeLayers, compositeLayers, globalChargeLayers]);
+  }, [passiveAuraLayers, companionCompositeLayers, compositeLayers, globalChargeLayers, showFeatureLayers]);
+
+  // Cut-ins {SHOWFEATURE}: esqueletos Spine tocados no centro da tela no tempo do cue
+  useEffect(() => {
+    if (!ninja || !skeleton || !selectedAnim || effectMode === 'base') {
+      setShowFeatureLayers([]);
+      return;
+    }
+    const refs = extractSpineShowFeatureRefs(skeleton, selectedAnim);
+    if (refs.length === 0) {
+      setShowFeatureLayers([]);
+      return;
+    }
+    let cancelled = false;
+    const ids = Array.from(new Set(refs.flatMap((r) => r.files)));
+    Promise.all(
+      ids.map(
+        async (id) => [id, await loadEffectBundle(ninja.atlasUrl, id, undefined, offlineMediaScope)] as const
+      )
+    )
+      .then((entries) => {
+        if (cancelled) return;
+        const bundles = new Map<string, LoadedEffectBundle>();
+        for (const [id, bundle] of entries) {
+          if (bundle) bundles.set(id, bundle);
+        }
+        const built: CompositeSpineLayer[] = [];
+        for (const ref of refs) {
+          const bundle = bundles.get(ref.mainFile);
+          if (!bundle) continue;
+          const available = Object.keys(bundle.skeleton.animations || {});
+          const targetAnim = available.find((a) => a === ref.mainFile) || available[0];
+          if (!targetAnim) continue;
+          const bounds = computeAnimationWorldBounds(bundle.skeleton, targetAnim, bundle.regionCanvasMap, 12);
+          built.push({
+            spineId: ref.mainFile,
+            skeleton: bundle.skeleton,
+            animName: targetAnim,
+            regionCanvasMap: bundle.regionCanvasMap,
+            startTime: ref.time,
+            duration: getAnimationDuration(bundle.skeleton, targetAnim),
+            layer: 'front',
+            loop: false,
+            isSelfOrScreen: true,
+            screenCenter: { x: bounds.centerX, y: bounds.centerY },
+          });
+        }
+        setShowFeatureLayers(built);
+      })
+      .catch(() => {
+        if (!cancelled) setShowFeatureLayers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ninja, skeleton, selectedAnim, effectMode, offlineMediaScope]);
 
   // Load companion Spine power/particle bundles for the selected animation
   useEffect(() => {

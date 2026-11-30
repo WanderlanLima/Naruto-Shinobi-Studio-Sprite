@@ -1334,6 +1334,8 @@ export function computeCompositeAnimationWorldBounds(
     const maxAnchorDist = hasBaseBounds ? Math.max(1600, Math.max(baseW, baseH) * 9) : undefined;
 
     for (const layer of compositeLayers) {
+      // cut-ins centralizados não devem mudar o enquadramento
+      if (layer.screenCenter) continue;
       const layerAnim = layer.skeleton.animations?.[layer.animName];
       const layerSampleTimes = collectSampleTimes(layerAnim, layer.duration, Math.min(samples, 16));
       for (const lt of layerSampleTimes) {
@@ -1805,6 +1807,21 @@ export function renderSpineFrameToCanvas(
     const elapsed = time - layer.startTime;
     const localT =
       layer.loop && layer.duration > 0 ? elapsed % layer.duration : elapsed;
+    if (layer.screenCenter) {
+      // cut-in: o centro do esqueleto vai para o centro da tela, na mesma escala do ninja
+      ctx.save();
+      ctx.setTransform(
+        effectiveScale,
+        0,
+        0,
+        -effectiveScale,
+        canvasWidth / 2 - layer.screenCenter.x * effectiveScale + panX,
+        canvasHeight / 2 + layer.screenCenter.y * effectiveScale + panY
+      );
+      drawnSlots += drawSkeletonAtTime(ctx, layer.skeleton, layer.animName, localT, layer.regionCanvasMap);
+      ctx.restore();
+      return;
+    }
     const shiftToTarget = Boolean(battlePreview && layer.isSelfOrScreen === false);
     if (shiftToTarget) {
       ctx.save();

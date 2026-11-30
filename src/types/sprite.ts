@@ -460,6 +460,11 @@ export interface CompositeSpineLayer {
   layer: 'behind' | 'front';
   loop: boolean;
   isSelfOrScreen?: boolean;
+  /**
+   * Cut-in ({SHOWFEATURE}): centro do esqueleto em unidades do Spine. Quando definido, a camada
+   * é desenhada no centro da tela (sem deslocar o enquadramento do ninja).
+   */
+  screenCenter?: { x: number; y: number };
 }
 
 export interface SpineSkeleton {

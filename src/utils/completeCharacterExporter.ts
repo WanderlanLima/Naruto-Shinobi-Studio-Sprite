@@ -32,6 +32,7 @@ import {
   extractSpineChoreographyCues,
   extractSpineEffectRefs,
   extractSpineHitRefs,
+  extractSpineShowFeatureRefs,
   extractSpineVideoRefs,
   findMatchingCompanionAnimName,
   getAnimationDuration,
@@ -371,6 +372,12 @@ export function collectCharacterEffectPlan(
     refsByAnim.set(animName, filtered);
     for (const ref of filtered) {
       uniqueIds.add(ref.spineId);
+    }
+    // cut-ins {SHOWFEATURE} são esqueletos Spine à parte: precisam ir para o pacote
+    if (scope !== 'base') {
+      for (const sf of extractSpineShowFeatureRefs(skeleton, animName)) {
+        for (const file of sf.files) uniqueIds.add(file);
+      }
     }
   }
 
