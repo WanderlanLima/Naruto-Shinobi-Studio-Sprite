@@ -422,7 +422,10 @@ function buildSpritesheetMeta(
           yBottomLeft: params.anchor.anchorYBottom,
           pivotPxX: params.anchor.pivotPxX,
           pivotPxY: params.anchor.pivotPxY,
-          note: 'Coordenadas dos pes do ninja (origem Spine 0,0) na celula para alinhamento no chao em Phaser, Godot e Unity.',
+          // Pixels do sheet por unidade do Spine. Sem isto, sheets reduzidos para caber no limite
+          // de célula/canvas pareciam ter escala 1 e o personagem saía menor no jogo.
+          worldToPixelScale: params.anchor.worldToPixelScale,
+          note: 'Coordenadas dos pes do ninja (origem Spine 0,0) na celula para alinhamento no chao em Phaser, Godot e Unity. worldToPixelScale: pixels do sheet por unidade do Spine.',
         },
         eventsMs: params.events,
         ...(typeof params.loop === 'boolean' ? { loop: params.loop } : {}),
@@ -545,7 +548,10 @@ export function buildPhaserMultiAtlasJson(params: {
           yBottomLeft: params.anchor.anchorYBottom,
           pivotPxX: params.anchor.pivotPxX,
           pivotPxY: params.anchor.pivotPxY,
-          note: 'Coordenadas dos pes do ninja (origem Spine 0,0) na celula para alinhamento no chao em Phaser, Godot e Unity.',
+          // Pixels do sheet por unidade do Spine. Sem isto, sheets reduzidos para caber no limite
+          // de célula/canvas pareciam ter escala 1 e o personagem saía menor no jogo.
+          worldToPixelScale: params.anchor.worldToPixelScale,
+          note: 'Coordenadas dos pes do ninja (origem Spine 0,0) na celula para alinhamento no chao em Phaser, Godot e Unity. worldToPixelScale: pixels do sheet por unidade do Spine.',
         },
         eventsMs: params.events,
         ...(params.blendSummary
