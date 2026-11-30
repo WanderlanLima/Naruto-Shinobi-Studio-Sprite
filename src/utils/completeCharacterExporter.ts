@@ -3275,10 +3275,14 @@ export async function collectCharacterCompleteFiles(
   return files;
 }
 
-export async function exportCompleteCharacterZip(
+/**
+ * Monta o pacote completo do personagem (`<id>_completo.zip`) em memória, sem baixar.
+ * Usado tanto pelo download local quanto pela publicação em GitHub Releases.
+ */
+export async function buildCompleteCharacterZip(
   baseData: BaseCharacterData,
   options: CompleteExportOptions
-): Promise<{ fileCount: number; zipFilename: string }> {
+): Promise<{ blob: Blob; zipFilename: string; fileCount: number }> {
   return await runWithExportKeepAlive(options.signal, async () => {
     const folderName = sanitizePathSegment(baseData.ninja.id);
     const enableCheckpoint = options.enableCheckpoint !== false;
@@ -3354,12 +3358,20 @@ export async function exportCompleteCharacterZip(
     );
 
     const zipFilename = `${folderName}_completo.zip`;
-    downloadBlob(zipBlob, zipFilename);
 
     if (enableCheckpoint && checkpointJobId) {
       await clearExportCheckpoint(checkpointJobId);
     }
 
-    return { fileCount: entries.length, zipFilename };
+    return { blob: zipBlob, zipFilename, fileCount: entries.length };
   });
+}
+
+export async function exportCompleteCharacterZip(
+  baseData: BaseCharacterData,
+  options: CompleteExportOptions
+): Promise<{ fileCount: number; zipFilename: string }> {
+  const { blob, zipFilename, fileCount } = await buildCompleteCharacterZip(baseData, options);
+  downloadBlob(blob, zipFilename);
+  return { fileCount, zipFilename };
 }

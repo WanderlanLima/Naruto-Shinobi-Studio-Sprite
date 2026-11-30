@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Copy, Download, Terminal, X } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Terminal, Upload, X } from 'lucide-react';
 import type { NinjaEntry, NinjaMediaProfile } from '../types/sprite';
 import type {
   CompleteExportProgress,
@@ -61,6 +61,7 @@ export interface StudioExportModalProps {
   onCancelExport: () => void;
   onRunTermuxExport: () => void;
   onRunBrowserExport: () => void;
+  onOpenReleasePublish: () => void;
 }
 
 export function StudioExportModal({
@@ -116,6 +117,7 @@ export function StudioExportModal({
   onCancelExport,
   onRunTermuxExport,
   onRunBrowserExport,
+  onOpenReleasePublish,
 }: StudioExportModalProps) {
   if (!open) return null;
 
@@ -635,6 +637,15 @@ export function StudioExportModal({
               >
                 <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Extrair pelo Termux (.sh)</span>
+              </button>
+              <button
+                type="button"
+                disabled={nothingSelected}
+                onClick={onOpenReleasePublish}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:border-amber-400/70 hover:bg-amber-900/50 disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Publicar no release</span>
               </button>
               <button
                 type="button"

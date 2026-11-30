@@ -75,12 +75,20 @@ import {
   buildExportDocumentationMarkdown,
   collectCharacterEffectPlan,
   collectCharacterSkillIconFiles,
+  buildCompleteCharacterZip,
   exportCompleteCharacterZip,
   getOrderedSkillIconTargets,
   sanitizePathSegment,
+  type CompleteExportOptions,
   type CompleteExportProgress,
   type EffectIncludeScope,
 } from '../utils/completeCharacterExporter';
+import {
+  publishNinjaToRelease,
+  type NinjaReleaseTarget,
+  type PublishNinjaResult,
+} from '../utils/githubReleaseUploader';
+import { NinjaReleasePublishModal } from './NinjaReleasePublishModal';
 import { stripHtmlTags } from '../utils/combatMechanicsParser';
 import {
   clearExportCheckpoint,
@@ -479,6 +487,8 @@ export function StudioStage({
 
   // Complete character export modal state
   const [showCompleteExportModal, setShowCompleteExportModal] = useState(false);
+  const [showReleasePublish, setShowReleasePublish] = useState(false);
+  const [releasePublishMessage, setReleasePublishMessage] = useState<string | null>(null);
   const [showAdvancedExportOptions, setShowAdvancedExportOptions] = useState(false);
   const [completeEffectScope, setCompleteEffectScope] = useState<EffectIncludeScope>(
     initPrefs.completeEffectScope
@@ -2306,6 +2316,43 @@ export function StudioStage({
     }
   };
 
+  /** Dados base do personagem para o pacote completo (ZIP local ou release). */
+  const buildCompleteBaseData = (current: NinjaEntry) => ({
+    ninja: current,
+    atlasText,
+    skeleton,
+    pageUrls,
+    pageImages,
+    regionCanvasMap,
+  });
+
+  /** Opções do pacote completo, iguais para o download local e para a publicação. */
+  const buildCompleteExportOptions = (run: {
+    signal: AbortSignal;
+    resumeFromCheckpoint: boolean;
+    onProgress: (info: CompleteExportProgress) => void;
+  }): CompleteExportOptions => ({
+    effectScope: completeEffectScope,
+    includeOriginalAndFrames: completeIncludeOriginals,
+    includeLinkedEffects: completeIncludeEffects,
+    includeAnimPngsAndSheets: completeIncludeAnimPngs,
+    includeAnimGifs: completeIncludeAnimGifs,
+    includePassiveAura: completeIncludePassiveAura,
+    includeGlobalChargeAura: completeIncludeGlobalChargeAura,
+    includeGodot: completeIncludeGodot,
+    includeVideosAndAudio: completeIncludeVideosAndAudio,
+    includeSkillIcons: completeIncludeSkillIcons,
+    includeCharacterArtworks: completeIncludeArtworks,
+    mediaProfile,
+    gifBg: completeGifBg,
+    fps: completeExportFps,
+    maxResolution: completeExportMaxRes,
+    enableCheckpoint: true,
+    resumeFromCheckpoint: run.resumeFromCheckpoint,
+    signal: run.signal,
+    onProgress: run.onProgress,
+  });
+
   const handleRunCompleteCharacterExport = async (resumeFromCheckpoint = true) => {
     if (!ninja) return;
     const controller = new AbortController();
@@ -2321,35 +2368,12 @@ export function StudioStage({
 
     try {
       await exportCompleteCharacterZip(
-        {
-          ninja,
-          atlasText,
-          skeleton,
-          pageUrls,
-          pageImages,
-          regionCanvasMap,
-        },
-        {
-          effectScope: completeEffectScope,
-          includeOriginalAndFrames: completeIncludeOriginals,
-          includeLinkedEffects: completeIncludeEffects,
-          includeAnimPngsAndSheets: completeIncludeAnimPngs,
-          includeAnimGifs: completeIncludeAnimGifs,
-          includePassiveAura: completeIncludePassiveAura,
-          includeGlobalChargeAura: completeIncludeGlobalChargeAura,
-          includeGodot: completeIncludeGodot,
-          includeVideosAndAudio: completeIncludeVideosAndAudio,
-          includeSkillIcons: completeIncludeSkillIcons,
-          includeCharacterArtworks: completeIncludeArtworks,
-          mediaProfile,
-          gifBg: completeGifBg,
-          fps: completeExportFps,
-          maxResolution: completeExportMaxRes,
-          enableCheckpoint: true,
-          resumeFromCheckpoint,
+        buildCompleteBaseData(ninja),
+        buildCompleteExportOptions({
           signal: controller.signal,
+          resumeFromCheckpoint,
           onProgress: (info) => setCompleteExportProgress(info),
-        }
+        })
       );
       markNinjaExported(ninja.id, 'browser');
       setNinjaCheckpoint(null);
@@ -2364,6 +2388,40 @@ export function StudioStage({
     } finally {
       completeExportAbortRef.current = null;
       setCompleteExportProgress(null);
+    }
+  };
+
+  /**
+   * Monta o mesmo pacote completo do download e envia ao GitHub Release.
+   * Erros e cancelamento sobem para o modal, que mostra a mensagem.
+   */
+  const handleRunReleasePublish = async (
+    target: NinjaReleaseTarget
+  ): Promise<PublishNinjaResult> => {
+    if (!ninja) throw new Error('Nenhum ninja selecionado.');
+    const controller = new AbortController();
+    completeExportAbortRef.current = controller;
+    setReleasePublishMessage('Montando pacote completo...');
+    try {
+      const built = await buildCompleteCharacterZip(
+        buildCompleteBaseData(ninja),
+        buildCompleteExportOptions({
+          signal: controller.signal,
+          resumeFromCheckpoint: false,
+          onProgress: (info) => setReleasePublishMessage(info.message),
+        })
+      );
+      return await publishNinjaToRelease({
+        target,
+        ninjaId: ninja.id,
+        ninjaName: ninja.name?.trim() || ninja.id,
+        zipBlob: built.blob,
+        signal: controller.signal,
+        onProgress: (message) => setReleasePublishMessage(message),
+      });
+    } finally {
+      completeExportAbortRef.current = null;
+      setReleasePublishMessage(null);
     }
   };
 
@@ -4286,6 +4344,16 @@ export function StudioStage({
         onCancelExport={() => completeExportAbortRef.current?.abort()}
         onRunTermuxExport={handleDownloadTermuxCharacterExport}
         onRunBrowserExport={() => void handleRunCompleteCharacterExport(true)}
+        onOpenReleasePublish={() => setShowReleasePublish(true)}
+      />
+
+      <NinjaReleasePublishModal
+        open={showReleasePublish && !!ninja}
+        ninjaName={ninja?.name?.trim() || ninja?.id || ''}
+        progressMessage={releasePublishMessage}
+        onClose={() => setShowReleasePublish(false)}
+        onCancel={() => completeExportAbortRef.current?.abort()}
+        onPublish={handleRunReleasePublish}
       />
     </section>
   );
