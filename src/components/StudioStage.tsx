@@ -1385,7 +1385,7 @@ export function StudioStage({
             layer: 'front',
             loop: false,
             isSelfOrScreen: true,
-            screenCenter: { x: bounds.centerX, y: bounds.centerY },
+            screenCenter: { x: bounds.centerX, y: bounds.centerY, w: bounds.width, h: bounds.height },
           });
         }
         setShowFeatureLayers(built);
@@ -1449,6 +1449,11 @@ export function StudioStage({
             available[0];
           if (!targetAnim) continue;
 
+          // efeito de tela (space "screen"): centralizado, não preso aos pés do ninja
+          const screenBounds =
+            ref.space === 'screen'
+              ? computeAnimationWorldBounds(bundle.skeleton, targetAnim, bundle.regionCanvasMap, 12)
+              : null;
           builtLayers.push({
             spineId: ref.spineId,
             skeleton: bundle.skeleton,
@@ -1459,6 +1464,16 @@ export function StudioStage({
             layer: ref.layer,
             loop: ref.loop,
             isSelfOrScreen: ref.isSelfOrScreen,
+            ...(screenBounds
+              ? {
+                  screenCenter: {
+                    x: screenBounds.centerX,
+                    y: screenBounds.centerY,
+                    w: screenBounds.width,
+                    h: screenBounds.height,
+                  },
+                }
+              : {}),
           });
         }
         setCompositeLayers(builtLayers);

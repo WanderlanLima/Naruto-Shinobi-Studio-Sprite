@@ -1809,14 +1809,20 @@ export function renderSpineFrameToCanvas(
       layer.loop && layer.duration > 0 ? elapsed % layer.duration : elapsed;
     if (layer.screenCenter) {
       // cut-in: o centro do esqueleto vai para o centro da tela, na mesma escala do ninja
+      // cabe na tela (como o app faz com efeitos de tela), independente do zoom do ninja
+      const sc = layer.screenCenter;
+      const fit =
+        sc.w && sc.h && sc.w > 40 && sc.h > 40
+          ? Math.max(0.35, Math.min(canvasWidth / (sc.w * 0.96), canvasHeight / (sc.h * 0.96)))
+          : effectiveScale;
       ctx.save();
       ctx.setTransform(
-        effectiveScale,
+        fit,
         0,
         0,
-        -effectiveScale,
-        canvasWidth / 2 - layer.screenCenter.x * effectiveScale + panX,
-        canvasHeight / 2 + layer.screenCenter.y * effectiveScale + panY
+        -fit,
+        canvasWidth / 2 - sc.x * fit + panX,
+        canvasHeight / 2 + sc.y * fit + panY
       );
       drawnSlots += drawSkeletonAtTime(ctx, layer.skeleton, layer.animName, localT, layer.regionCanvasMap);
       ctx.restore();
