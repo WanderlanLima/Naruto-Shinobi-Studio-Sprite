@@ -15,6 +15,7 @@ import type {
   SpineVideoEventRef,
 } from '../types/sprite';
 import type { AnimationWorldBounds } from './atlasParser';
+import type { TrimmedSheet } from './trimmedStrip';
 
 export interface GameEngineAnchorMetrics {
   /** Normalized X anchor (0..1, top-left origin: Phaser / Godot / TexturePacker) */
@@ -299,6 +300,8 @@ export function buildGameEngineSpritesheetJson(params: {
   blendSummary?: SkeletonBlendSummary | null;
   loop?: boolean;
   isGlobalSharedEffect?: boolean;
+  /** Sheet em escala fixa com recortes por frame (ver trimmedStrip.ts). Substitui grid/frames. */
+  trimmed?: TrimmedSheet;
 }): string {
   const sheetW = params.cols * params.cellW;
   const sheetH = params.rows * params.cellH;
@@ -342,17 +345,63 @@ export function buildGameEngineSpritesheetJson(params: {
     };
   }
 
+  if (params.trimmed) {
+    const trimmed = params.trimmed;
+    const order = trimmed.frames.map((f) => f.filename);
+    const textures = trimmed.pages.map((page, pageIdx) => ({
+      image: page.image,
+      size: { w: page.width, h: page.height },
+      frames: trimmed.frames
+        .filter((f) => f.page === pageIdx)
+        .map((f) => ({
+          filename: f.filename,
+          frame: { x: f.x, y: f.y, w: f.w, h: f.h },
+          rotated: false,
+          trimmed: true,
+          spriteSourceSize: { x: f.sx, y: f.sy, w: f.sw, h: f.sh },
+          sourceSize: { w: params.cellW, h: params.cellH },
+          pivot: { x: params.anchor.anchorX, y: params.anchor.anchorY },
+          duration: frameDurationMs,
+        })),
+    }));
+    return JSON.stringify(
+      {
+        textures,
+        animations: { [params.safeAnimName]: order },
+        meta: buildSpritesheetMeta(params, trimmed.pages[0]?.image ?? params.imageFilename, {
+          w: trimmed.pages[0]?.width ?? params.cellW,
+          h: trimmed.pages[0]?.height ?? params.cellH,
+        }, frameDurationMs),
+      },
+      null,
+      2
+    );
+  }
+
   return JSON.stringify(
     {
       frames,
       animations: {
         [params.safeAnimName]: frameOrder,
       },
-      meta: {
+      meta: buildSpritesheetMeta(params, params.imageFilename, { w: sheetW, h: sheetH }, frameDurationMs),
+    },
+    null,
+    2
+  );
+}
+
+function buildSpritesheetMeta(
+  params: Parameters<typeof buildGameEngineSpritesheetJson>[0],
+  image: string,
+  size: { w: number; h: number },
+  frameDurationMs: number
+) {
+  return {
         app: 'Shinobi Sprite Studio',
         format: 'RGBA8888',
-        image: params.imageFilename,
-        size: { w: sheetW, h: sheetH },
+        image,
+        size,
         scale: '1',
         characterId: params.characterId,
         animation: params.animName,
@@ -400,11 +449,7 @@ export function buildGameEngineSpritesheetJson(params: {
               emitterPoints: params.emitterPoints,
             }
           : {}),
-      },
-    },
-    null,
-    2
-  );
+  };
 }
 
 export interface MultiAtlasPageSpec {

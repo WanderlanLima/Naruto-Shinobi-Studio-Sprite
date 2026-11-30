@@ -1,4 +1,10 @@
 import { GIFEncoder } from 'gifenc';
+import {
+  computeFixedAnchorMetrics,
+  computeFixedCellSpec,
+  createTrimmedStrip,
+  STRIP_CELL_MAX_SIDE,
+} from './trimmedStrip';
 import type {
   AtlasPage,
   CompositeSpineLayer,
@@ -2582,13 +2588,11 @@ export async function collectCharacterCompleteFiles(
   ) {
     const fps = options.fps ?? 24;
     const maxRes = options.maxResolution ?? 2048;
-    const maxStripRes = Math.min(1536, maxRes);
     const maxGifRes = Math.min(1280, maxRes);
     const bgColor = getGifBgColor(options.gifBg);
     const maxInFlight = Math.max(2, exportWorkerPool.concurrency * 2);
 
     const renderCanvas = document.createElement('canvas');
-    const stripCanvas = document.createElement('canvas');
     const gifCanvas = document.createElement('canvas');
 
     const passiveAuraLayers: CompositeSpineLayer[] = [];
@@ -2725,34 +2729,20 @@ export async function collectCharacterCompleteFiles(
       if (unifiedSinglePass) {
         // Unified single-pass: render every frame ONCE and feed PNG + Spritesheet + GIF in parallel!
         const totalFrames = options.includeAnimPngsAndSheets ? pngFrameCount : stripGifFrameCount;
-        const { width: renderW, height: renderH } = computeNativeExportCellSize(
+        const fixedCell = computeFixedCellSpec(
           bounds,
-          options.includeAnimPngsAndSheets ? maxRes : maxGifRes
+          options.includeAnimPngsAndSheets ? STRIP_CELL_MAX_SIDE : maxGifRes
         );
+        const fixedOpts = { fixedScale: fixedCell.scale };
+        const renderW = fixedCell.cellW;
+        const renderH = fixedCell.cellH;
         renderCanvas.width = renderW;
         renderCanvas.height = renderH;
         const renderCtx = renderCanvas.getContext('2d');
 
-        let stripCtx: CanvasRenderingContext2D | null = null;
-        let stripCols = 1;
-        let stripRows = 1;
-        let stripCellW = renderW;
-        let stripCellH = renderH;
-        if (options.includeAnimPngsAndSheets) {
-          const layout = computeStripLayout(bounds, stripGifFrameCount, maxStripRes);
-          stripCols = layout.cols;
-          stripRows = layout.rows;
-          stripCellW = layout.cellW;
-          stripCellH = layout.cellH;
-          stripCanvas.width = layout.cols * layout.cellW;
-          stripCanvas.height = layout.rows * layout.cellH;
-          stripCtx = stripCanvas.getContext('2d');
-          if (stripCtx) {
-            stripCtx.clearRect(0, 0, stripCanvas.width, stripCanvas.height);
-            stripCtx.imageSmoothingEnabled = true;
-            stripCtx.imageSmoothingQuality = 'high';
-          }
-        }
+        const strip = options.includeAnimPngsAndSheets
+          ? createTrimmedStrip(safeAnim, renderW, renderH)
+          : null;
 
         let gifCtx: CanvasRenderingContext2D | null = null;
         let gifEncoder: ReturnType<typeof GIFEncoder> | null = null;
@@ -2800,25 +2790,12 @@ export async function collectCharacterCompleteFiles(
               0,
               0,
               bounds,
-              layers
+              layers,
+              fixedOpts
             );
 
             if (options.includeAnimPngsAndSheets) {
-              if (stripCtx) {
-                const col = f % stripCols;
-                const row = Math.floor(f / stripCols);
-                stripCtx.drawImage(
-                  renderCanvas,
-                  0,
-                  0,
-                  renderW,
-                  renderH,
-                  col * stripCellW,
-                  row * stripCellH,
-                  stripCellW,
-                  stripCellH
-                );
-              }
+              strip?.addFrame(renderCanvas);
               pendingPngs.push({
                 path: `${animDir}/frames/${safeAnim}_${String(f).padStart(3, '0')}.png`,
                 promise: encodeCanvasToPngResilient(
@@ -2836,7 +2813,8 @@ export async function collectCharacterCompleteFiles(
                       0,
                       0,
                       bounds,
-                      layers
+                      layers,
+                      fixedOpts
                     );
                   },
                   options.signal
@@ -2880,10 +2858,12 @@ export async function collectCharacterCompleteFiles(
           await flushOldestPng();
         }
 
-        if (options.includeAnimPngsAndSheets && stripCtx) {
-          const stripBlob = await encodeCanvasToPngResilient(stripCanvas, undefined, options.signal);
-          if (stripBlob) {
-            pushFile(`${animDir}/${safeAnim}_spritesheet.png`, stripBlob);
+        if (options.includeAnimPngsAndSheets && strip) {
+          const trimmedSheet = await strip.finish((c) =>
+            encodeCanvasToPngResilient(c, undefined, options.signal)
+          );
+          for (const page of trimmedSheet.pages) {
+            pushFile(`${animDir}/${page.image}`, page.blob);
           }
           const rawAnimAllRefs =
             allEffectRefsByAnim.get(animName) || extractSpineEffectRefs(baseData.skeleton, animName);
@@ -2933,13 +2913,14 @@ export async function collectCharacterCompleteFiles(
             safeAnimName: safeAnim,
             imageFilename: `${safeAnim}_spritesheet.png`,
             frameCount: totalFrames,
-            cols: stripCols,
-            rows: stripRows,
-            cellW: stripCellW,
-            cellH: stripCellH,
+            cols: 1,
+            rows: 1,
+            cellW: renderW,
+            cellH: renderH,
+            trimmed: trimmedSheet,
             fps,
             durationSec: totalDuration,
-            anchor: computeAnimationAnchorMetrics(bounds, stripCellW, stripCellH),
+            anchor: computeFixedAnchorMetrics(bounds, renderW, renderH, fixedCell.scale),
             events: animEvents,
             impactMetrics: animImpact,
           });
@@ -2958,7 +2939,10 @@ export async function collectCharacterCompleteFiles(
       } else {
         // Rare >7.5s animation where PNG frames cap at 240 while Spritesheet & GIF cap at 180:
         // Pass A: PNG frames via parallel worker pool; Pass B: Combined Spritesheet + GIF single pass!
-        const { width: cellW, height: cellH } = computeNativeExportCellSize(bounds, maxRes);
+        const fixedCell = computeFixedCellSpec(bounds);
+        const fixedOpts = { fixedScale: fixedCell.scale };
+        const cellW = fixedCell.cellW;
+        const cellH = fixedCell.cellH;
         renderCanvas.width = cellW;
         renderCanvas.height = cellH;
         const renderCtx = renderCanvas.getContext('2d');
@@ -2987,7 +2971,8 @@ export async function collectCharacterCompleteFiles(
               0,
               0,
               bounds,
-              layers
+              layers,
+              fixedOpts
             );
             pendingPngs.push({
               path: `${animDir}/frames/${safeAnim}_${String(f).padStart(3, '0')}.png`,
@@ -3006,7 +2991,8 @@ export async function collectCharacterCompleteFiles(
                     0,
                     0,
                     bounds,
-                    layers
+                    layers,
+                    fixedOpts
                   );
                 },
                 options.signal
@@ -3025,18 +3011,13 @@ export async function collectCharacterCompleteFiles(
           }
         }
 
-        const layout = computeStripLayout(bounds, stripGifFrameCount, maxStripRes);
-        stripCanvas.width = layout.cols * layout.cellW;
-        stripCanvas.height = layout.rows * layout.cellH;
-        const stripCtx = stripCanvas.getContext('2d');
-        if (stripCtx) {
-          stripCtx.clearRect(0, 0, stripCanvas.width, stripCanvas.height);
-          stripCtx.imageSmoothingEnabled = true;
-          stripCtx.imageSmoothingQuality = 'high';
-        }
+        const strip = options.includeAnimPngsAndSheets
+          ? createTrimmedStrip(safeAnim, cellW, cellH)
+          : null;
 
-        const stepW = Math.max(layout.cellW, options.includeAnimGifs ? gifW : 0);
-        const stepH = Math.max(layout.cellH, options.includeAnimGifs ? gifH : 0);
+        // o GIF é reduzido a partir da célula: a célula precisa ficar centrada no canvas
+        const stepW = cellW;
+        const stepH = cellH;
         renderCanvas.width = stepW;
         renderCanvas.height = stepH;
         const combinedCtx = renderCanvas.getContext('2d');
@@ -3078,23 +3059,10 @@ export async function collectCharacterCompleteFiles(
               0,
               0,
               bounds,
-              layers
+              layers,
+              fixedOpts
             );
-            if (stripCtx) {
-              const col = f % layout.cols;
-              const row = Math.floor(f / layout.cols);
-              stripCtx.drawImage(
-                renderCanvas,
-                0,
-                0,
-                stepW,
-                stepH,
-                col * layout.cellW,
-                row * layout.cellH,
-                layout.cellW,
-                layout.cellH
-              );
-            }
+            strip?.addFrame(renderCanvas);
             if (options.includeAnimGifs && gifCtx && gifEncoder) {
               if (bgColor) {
                 gifCtx.fillStyle = bgColor;
@@ -3122,10 +3090,12 @@ export async function collectCharacterCompleteFiles(
           }
         }
 
-        if (stripCtx) {
-          const stripBlob = await encodeCanvasToPngResilient(stripCanvas, undefined, options.signal);
-          if (stripBlob) {
-            pushFile(`${animDir}/${safeAnim}_spritesheet.png`, stripBlob);
+        if (strip) {
+          const trimmedSheet = await strip.finish((c) =>
+            encodeCanvasToPngResilient(c, undefined, options.signal)
+          );
+          for (const page of trimmedSheet.pages) {
+            pushFile(`${animDir}/${page.image}`, page.blob);
           }
           const rawAnimAllRefs =
             allEffectRefsByAnim.get(animName) || extractSpineEffectRefs(baseData.skeleton, animName);
@@ -3175,13 +3145,14 @@ export async function collectCharacterCompleteFiles(
             safeAnimName: safeAnim,
             imageFilename: `${safeAnim}_spritesheet.png`,
             frameCount: stripGifFrameCount,
-            cols: layout.cols,
-            rows: layout.rows,
-            cellW: layout.cellW,
-            cellH: layout.cellH,
+            cols: 1,
+            rows: 1,
+            cellW,
+            cellH,
+            trimmed: trimmedSheet,
             fps,
             durationSec: totalDuration,
-            anchor: computeAnimationAnchorMetrics(bounds, layout.cellW, layout.cellH),
+            anchor: computeFixedAnchorMetrics(bounds, cellW, cellH, fixedCell.scale),
             events: animEvents,
             impactMetrics: animImpact,
           });

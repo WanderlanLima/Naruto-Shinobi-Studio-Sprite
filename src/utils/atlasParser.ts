@@ -1494,6 +1494,8 @@ export interface BattlePreviewOptions {
 export interface RenderSpineFrameOptions {
   fillRatio?: number;
   maxAutoFitScale?: number;
+  /** Escala fixa em pixels por unidade do Spine: não reduz a animação para caber no canvas. */
+  fixedScale?: number;
   followFramePose?: boolean;
   battlePreview?: BattlePreviewOptions;
 }
@@ -1677,7 +1679,7 @@ export function renderSpineFrameToCanvas(
       (canvasWidth * fillRatio) / effectiveBounds.width,
       (canvasHeight * fillRatio) / effectiveBounds.height
     );
-    const baseScale = Math.min(maxAutoFitScale, Math.max(0.05, fitScale));
+    const baseScale = options?.fixedScale ?? Math.min(maxAutoFitScale, Math.max(0.05, fitScale));
     effectiveScale = baseScale * zoom;
 
     let targetCenterX = effectiveBounds.centerX;
