@@ -11,7 +11,7 @@ import { parseGitHubRepoSlug } from './githubGitDataUploader';
  */
 
 const API_BASE = 'https://api.github.com';
-const UPLOADS_BASE = 'https://uploads.github.com';
+const RELEASE_ASSET_RELAY = '/api/github-release-asset';
 const API_VERSION = '2022-11-28';
 
 export const NINJA_RELEASE_DEFAULT_TAG = 'ninjas';
@@ -215,15 +215,28 @@ async function uploadAsset(
   token: string,
   signal?: AbortSignal
 ): Promise<GitHubReleaseAsset> {
+  // uploads.github.com não aceita chamadas do navegador (sem CORS), então o envio passa pelo
+  // relay do servidor do Studio (/api/github-release-asset), que repassa ao GitHub.
   const url =
-    `${UPLOADS_BASE}/repos/${owner}/${name}/releases/${releaseId}/assets` +
-    `?name=${encodeURIComponent(assetName)}`;
-  const resp = await githubRequest(url, token, {
-    method: 'POST',
-    headers: { 'Content-Type': contentType },
-    body,
-    signal,
-  });
+    `${RELEASE_ASSET_RELAY}?owner=${encodeURIComponent(owner)}` +
+    `&repo=${encodeURIComponent(name)}&releaseId=${releaseId}` +
+    `&name=${encodeURIComponent(assetName)}`;
+  let resp: Response;
+  try {
+    resp = await githubRequest(url, token, {
+      method: 'POST',
+      headers: { 'Content-Type': contentType },
+      body,
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof ReleaseApiError && err.status === 404) {
+      throw new Error(
+        'O envio precisa do servidor do Studio (npm run dev). A versão do GitHub Pages não consegue enviar ao release.'
+      );
+    }
+    throw err;
+  }
   return (await resp.json()) as GitHubReleaseAsset;
 }
 

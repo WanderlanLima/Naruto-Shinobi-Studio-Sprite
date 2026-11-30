@@ -2169,6 +2169,53 @@ async function createServer() {
     }
   });
 
+  // uploads.github.com não envia CORS, então o navegador não consegue enviar o zip direto
+  // ("Failed to fetch"). Este relay repassa o upload ao GitHub. O destino é fixo (sem URL livre),
+  // e o token vem só no cabeçalho Authorization desta requisição.
+  app.post('/api/github-release-asset', async (req, res) => {
+    try {
+      const owner = typeof req.query.owner === 'string' ? req.query.owner : '';
+      const repo = typeof req.query.repo === 'string' ? req.query.repo : '';
+      const releaseId = typeof req.query.releaseId === 'string' ? req.query.releaseId : '';
+      const assetName = typeof req.query.name === 'string' ? req.query.name : '';
+      const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+      const contentLength = req.headers['content-length'];
+      const validName = /^[A-Za-z0-9_.-]+$/;
+      if (
+        !validName.test(owner) ||
+        !validName.test(repo) ||
+        !/^\d+$/.test(releaseId) ||
+        !assetName ||
+        !auth.startsWith('Bearer ') ||
+        !contentLength
+      ) {
+        res.status(400).json({ message: 'Parâmetros inválidos para o envio ao release.' });
+        return;
+      }
+
+      const target =
+        `https://uploads.github.com/repos/${owner}/${repo}/releases/${releaseId}/assets` +
+        `?name=${encodeURIComponent(assetName)}`;
+      const upstream = await fetch(target, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: auth,
+          'X-GitHub-Api-Version': '2022-11-28',
+          'Content-Type': String(req.headers['content-type'] || 'application/octet-stream'),
+          'Content-Length': String(contentLength),
+        },
+        body: req as unknown as BodyInit,
+        duplex: 'half',
+      } as RequestInit);
+      const text = await upstream.text();
+      res.status(upstream.status).type('application/json').send(text);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Falha ao enviar ao GitHub.';
+      res.status(502).json({ message: `Relay do GitHub: ${message}` });
+    }
+  });
+
   app.get('/api/proxy', async (req, res) => {
     try {
       const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
