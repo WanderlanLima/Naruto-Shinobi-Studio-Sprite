@@ -1496,6 +1496,13 @@ export interface RenderSpineFrameOptions {
   maxAutoFitScale?: number;
   /** Escala fixa em pixels por unidade do Spine: não reduz a animação para caber no canvas. */
   fixedScale?: number;
+  /**
+   * Corpo de referência do personagem (limites do idle, sem efeitos). Quando informado, a
+   * escala nunca fica menor que a que faz esse corpo ocupar [bodyFillRatio] do canvas: golpes
+   * com efeitos enormes não encolhem mais o ninja, e o enquadramento mantém o corpo visível.
+   */
+  bodyBounds?: AnimationWorldBounds | null;
+  bodyFillRatio?: number;
   followFramePose?: boolean;
   battlePreview?: BattlePreviewOptions;
 }
@@ -1679,7 +1686,18 @@ export function renderSpineFrameToCanvas(
       (canvasWidth * fillRatio) / effectiveBounds.width,
       (canvasHeight * fillRatio) / effectiveBounds.height
     );
-    const baseScale = options?.fixedScale ?? Math.min(maxAutoFitScale, Math.max(0.05, fitScale));
+    const fittedScale = Math.min(maxAutoFitScale, Math.max(0.05, fitScale));
+    const body = !battlePreview ? options?.bodyBounds : null;
+    const bodyFill = options?.bodyFillRatio ?? fillRatio;
+    const bodyScale =
+      body && body.width > 0 && body.height > 0
+        ? Math.min(
+            maxAutoFitScale,
+            (canvasWidth * bodyFill) / body.width,
+            (canvasHeight * bodyFill) / body.height
+          )
+        : 0;
+    const baseScale = options?.fixedScale ?? Math.max(fittedScale, bodyScale);
     effectiveScale = baseScale * zoom;
 
     let targetCenterX = effectiveBounds.centerX;
@@ -1727,6 +1745,21 @@ export function renderSpineFrameToCanvas(
         targetCenterX = effectiveBounds.centerX + (frameCx - effectiveBounds.centerX) * blend;
         targetCenterY = effectiveBounds.centerY + (frameCy - effectiveBounds.centerY) * blend;
       }
+    }
+
+    // a animação inteira não cabe nesta escala: desloca o centro só o necessário para o corpo
+    // do ninja continuar no quadro (os efeitos podem sair pelas bordas)
+    if (body && baseScale > fittedScale + 1e-6) {
+      const halfW = canvasWidth / 2 / effectiveScale;
+      const halfH = canvasHeight / 2 / effectiveScale;
+      const clampAxis = (center: number, lo: number, hi: number, half: number) => {
+        const minCenter = hi - half;
+        const maxCenter = lo + half;
+        if (minCenter > maxCenter) return (lo + hi) / 2;
+        return Math.min(maxCenter, Math.max(minCenter, center));
+      };
+      targetCenterX = clampAxis(targetCenterX, body.minX, body.maxX, halfW);
+      targetCenterY = clampAxis(targetCenterY, body.minY, body.maxY, halfH);
     }
 
     anchorX = canvasWidth / 2 - targetCenterX * effectiveScale + panX;

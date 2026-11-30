@@ -254,6 +254,7 @@ const PLAYER_STAGE_RENDER_OPTIONS: RenderSpineFrameOptions = {
   fillRatio: 0.54,
   maxAutoFitScale: 1.0,
   followFramePose: true,
+  bodyFillRatio: 0.54,
 };
 
 function clampPlayerPan(x: number, y: number, zoomLevel: number): { x: number; y: number } {
@@ -1689,19 +1690,37 @@ export function StudioStage({
     }
   }, [selectedAnim, autoFit]);
 
+  // Corpo do ninja parado: referência de tamanho para todas as animações no player
+  const playerBodyBounds = useMemo(() => {
+    if (!skeleton || regionCanvasMap.size === 0) return null;
+    const names = Object.keys(skeleton.animations || {});
+    const idleName =
+      ['idle', 'stand', 'standby', 'wait'].map((c) => names.find((n) => n.toLowerCase() === c)).find(Boolean) ||
+      names.find((n) => n.toLowerCase().includes('idle'));
+    if (!idleName) return null;
+    try {
+      const b = computeCompositeAnimationWorldBounds(skeleton, idleName, regionCanvasMap, [], 12);
+      return Number.isFinite(b.width) && b.width > 0 && b.height > 0 ? b : null;
+    } catch {
+      return null;
+    }
+  }, [skeleton, regionCanvasMap]);
+
   const playerStageRenderOptions = useMemo<RenderSpineFrameOptions>(
-    () =>
-      battlePreviewEnabled
+    () => {
+      const base: RenderSpineFrameOptions = { ...PLAYER_STAGE_RENDER_OPTIONS, bodyBounds: playerBodyBounds };
+      return battlePreviewEnabled
         ? {
-            ...PLAYER_STAGE_RENDER_OPTIONS,
+            ...base,
             battlePreview: {
               enabled: true,
               targetDistance: battleTargetDistance,
               showGuides: true,
             },
           }
-        : PLAYER_STAGE_RENDER_OPTIONS,
-    [battlePreviewEnabled, battleTargetDistance]
+        : base;
+    },
+    [battlePreviewEnabled, battleTargetDistance, playerBodyBounds]
   );
 
   const availableComboSequence = useMemo(() => {
