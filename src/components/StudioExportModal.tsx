@@ -62,6 +62,7 @@ export interface StudioExportModalProps {
   onRunTermuxExport: () => void;
   onRunBrowserExport: () => void;
   onOpenReleasePublish: () => void;
+  onOpenTermuxReleasePublish: () => void;
 }
 
 export function StudioExportModal({
@@ -118,6 +119,7 @@ export function StudioExportModal({
   onRunTermuxExport,
   onRunBrowserExport,
   onOpenReleasePublish,
+  onOpenTermuxReleasePublish,
 }: StudioExportModalProps) {
   if (!open) return null;
 
@@ -646,6 +648,15 @@ export function StudioExportModal({
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Publicar no release</span>
+              </button>
+              <button
+                type="button"
+                disabled={nothingSelected}
+                onClick={onOpenTermuxReleasePublish}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-950/40 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:border-sky-400/70 hover:bg-sky-900/50 disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Publicar pelo Termux</span>
               </button>
               <button
                 type="button"

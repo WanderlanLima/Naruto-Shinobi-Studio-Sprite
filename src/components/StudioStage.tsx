@@ -89,6 +89,7 @@ import {
   type PublishNinjaResult,
 } from '../utils/githubReleaseUploader';
 import { NinjaReleasePublishModal } from './NinjaReleasePublishModal';
+import { TermuxReleasePublishModal } from './TermuxReleasePublishModal';
 import { stripHtmlTags } from '../utils/combatMechanicsParser';
 import {
   clearExportCheckpoint,
@@ -488,6 +489,7 @@ export function StudioStage({
   // Complete character export modal state
   const [showCompleteExportModal, setShowCompleteExportModal] = useState(false);
   const [showReleasePublish, setShowReleasePublish] = useState(false);
+  const [showTermuxReleasePublish, setShowTermuxReleasePublish] = useState(false);
   const [releasePublishMessage, setReleasePublishMessage] = useState<string | null>(null);
   const [showAdvancedExportOptions, setShowAdvancedExportOptions] = useState(false);
   const [completeEffectScope, setCompleteEffectScope] = useState<EffectIncludeScope>(
@@ -4345,6 +4347,14 @@ export function StudioStage({
         onRunTermuxExport={handleDownloadTermuxCharacterExport}
         onRunBrowserExport={() => void handleRunCompleteCharacterExport(true)}
         onOpenReleasePublish={() => setShowReleasePublish(true)}
+        onOpenTermuxReleasePublish={() => setShowTermuxReleasePublish(true)}
+      />
+
+      <TermuxReleasePublishModal
+        open={showTermuxReleasePublish && !!ninja}
+        ninjaId={ninja?.id ?? ''}
+        ninjaName={ninja?.name?.trim() || ninja?.id || ''}
+        onClose={() => setShowTermuxReleasePublish(false)}
       />
 
       <NinjaReleasePublishModal
