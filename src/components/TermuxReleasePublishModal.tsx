@@ -2,6 +2,35 @@ import { useMemo, useState } from 'react';
 import { Check, Copy, Terminal, X } from 'lucide-react';
 import { buildTermuxReleaseCommand, termuxZipFilename } from '../utils/termuxReleasePublish';
 
+const SETUP_PACKAGES_COMMAND = 'pkg install python curl';
+const SETUP_STORAGE_COMMAND = 'termux-setup-storage';
+
+/** Um comando em destaque com botão de copiar. */
+function CopyBlock({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard?.writeText(text);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-md bg-[#090B10] px-3 py-2">
+      <div className="min-w-0">
+        <div className="text-[10px] uppercase tracking-wide text-slate-500">{label}</div>
+        <code className="font-mono text-[11px] text-slate-200">{text}</code>
+      </div>
+      <button
+        type="button"
+        onClick={copy}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-950/40 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:border-sky-400/70 cursor-pointer"
+      >
+        {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+        {copied ? 'Copiado' : 'Copiar'}
+      </button>
+    </div>
+  );
+}
+
 interface TermuxReleasePublishModalProps {
   open: boolean;
   ninjaId: string;
@@ -64,16 +93,18 @@ export function TermuxReleasePublishModal({
           </button>
         </div>
 
-        <ol className="mb-4 list-decimal space-y-1 pl-5 text-xs text-slate-300">
+        <ol className="mb-4 list-decimal space-y-3 pl-5 text-xs text-slate-300">
           <li>
             Baixe o ZIP completo do ninja (botão <span className="font-semibold">Baixar ZIP</span>). Ele precisa estar na pasta Downloads do celular.
           </li>
           <li>
-            Na primeira vez, no Termux rode{' '}
-            <span className="font-mono text-slate-200">pkg install python curl</span> e{' '}
-            <span className="font-mono text-slate-200">termux-setup-storage</span>.
+            Na primeira vez, cole no Termux cada comando abaixo e aperte Enter:
+            <div className="mt-2 space-y-2">
+              <CopyBlock text={SETUP_PACKAGES_COMMAND} label="Instalar Python e curl" />
+              <CopyBlock text={SETUP_STORAGE_COMMAND} label="Liberar acesso ao armazenamento" />
+            </div>
           </li>
-          <li>Cole o comando abaixo no Termux e aperte Enter.</li>
+          <li>Cole o comando de envio abaixo no Termux e aperte Enter.</li>
         </ol>
 
         <label className="mb-1 block text-xs font-medium text-slate-300" htmlFor="termux-release-key">

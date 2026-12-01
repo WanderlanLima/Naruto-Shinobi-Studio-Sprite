@@ -178,14 +178,23 @@ def ler_ninja(caminho: Path, pasta_extracao: Path) -> dict:
             raise Falha(f"{instrucoes} não existe no zip. Exporte o ninja com a exportação completa.")
         dados = json.loads(z.read(instrucoes))
         nome = (dados.get("displayName") or ninja_id).strip()
-        avatares = sorted(
-            n for n in nomes if n.startswith(f"{ninja_id}/artes/08_avatar_") and n.lower().endswith(".png")
+        imagens = sorted(
+            n for n in nomes if n.startswith(f"{ninja_id}/artes/") and n.lower().endswith(".png")
         )
-        if not avatares:
-            raise Falha(f"artes/08_avatar_*.png não existe em {ninja_id}/artes/.")
+        if not imagens:
+            raise Falha(f"nenhum PNG em {ninja_id}/artes/.")
+        # prioridade: avatar (padrão), depois retrato, depois arte completa, depois qualquer PNG
+        escolhida = None
+        for prefixo in ("08_avatar", "03_retrato_medio", "01_arte_completa"):
+            escolhida = next((n for n in imagens if n.split("/")[-1].startswith(prefixo)), None)
+            if escolhida:
+                break
+        escolhida = escolhida or imagens[0]
+        if "08_avatar" not in escolhida:
+            print(f"  aviso: {ninja_id} sem 08_avatar; miniatura usada: {escolhida.split('/')[-1]}")
         pasta_extracao.mkdir(parents=True, exist_ok=True)
         miniatura = pasta_extracao / f"{ninja_id}_miniatura.png"
-        miniatura.write_bytes(z.read(avatares[0]))
+        miniatura.write_bytes(z.read(escolhida))
     return {"id": ninja_id, "name": nome, "zip": caminho, "miniatura": miniatura}
 
 
