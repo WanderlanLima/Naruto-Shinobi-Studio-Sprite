@@ -1635,7 +1635,76 @@ function drawBattlePreviewGuidesAndDummy(
   ctx.restore();
 }
 
+/** Animações de ultimate: as que trazem a faixa escura semitransparente no spritesheet. */
+const ULTIMATE_ANIM_NAMES = new Set(['uniqueskill', 'superuniqueskill']);
+
+export function isUltimateAnimationName(animName: string): boolean {
+  return ULTIMATE_ANIM_NAMES.has(animName.toLowerCase());
+}
+
+/**
+ * Remove a névoa escura semitransparente das animações de ultimate. Alguns frames trazem uma
+ * faixa retangular com alfa baixo e cor quase preta, que escurece o cenário no jogo.
+ * Pixels com alfa até 120 e RGB até 40 viram transparentes. Os pixels brilhantes do raio não mudam.
+ */
+export function clearUltimateDarkHaze(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  if (width <= 0 || height <= 0) return;
+  const image = ctx.getImageData(0, 0, width, height);
+  const d = image.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3];
+    if (a === 0 || a > 120) continue;
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    if (r <= 40 && g <= 40 && b <= 40) {
+      d[i] = 0;
+      d[i + 1] = 0;
+      d[i + 2] = 0;
+      d[i + 3] = 0;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+/** Desenha um frame e, em animações de ultimate, limpa a névoa escura que o frame traz. */
 export function renderSpineFrameToCanvas(
+  ctx: CanvasRenderingContext2D,
+  canvasWidth: number,
+  canvasHeight: number,
+  skeleton: SpineSkeleton,
+  animName: string,
+  time: number,
+  regionCanvasMap: Map<string, SpriteRegionSource>,
+  zoom = 1,
+  panX = 0,
+  panY = 0,
+  autoFitBounds?: AnimationWorldBounds | null,
+  compositeLayers: CompositeSpineLayer[] = [],
+  options?: RenderSpineFrameOptions
+): number {
+  const result = renderSpineFrameToCanvasRaw(
+    ctx,
+    canvasWidth,
+    canvasHeight,
+    skeleton,
+    animName,
+    time,
+    regionCanvasMap,
+    zoom,
+    panX,
+    panY,
+    autoFitBounds,
+    compositeLayers,
+    options
+  );
+  if (isUltimateAnimationName(animName)) {
+    clearUltimateDarkHaze(ctx, canvasWidth, canvasHeight);
+  }
+  return result;
+}
+
+function renderSpineFrameToCanvasRaw(
   ctx: CanvasRenderingContext2D,
   canvasWidth: number,
   canvasHeight: number,
