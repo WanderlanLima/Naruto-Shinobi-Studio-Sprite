@@ -96,6 +96,7 @@ import {
   resolveMediaVideoUrl,
 } from './remoteClient';
 import { assembleStreamingZipBlob, computeCrc32, type StreamingZipEntry } from './streamingZip';
+import { resolvePassiveModifiers } from './passiveModifiers';
 
 export type EffectIncludeScope = 'powers' | 'all' | 'base';
 
@@ -976,6 +977,7 @@ export function buildCharacterInstructionsJson(
     enrichedProfile?.passives && enrichedProfile.passives.length > 0
       ? enrichedProfile.passives.map((p, idx) => ({
           ...p,
+          ...resolvePassiveModifiers(p.effectIds),
           iconFile: p.iconUrl
             ? buildPassiveIconRelPath(idx, p.name, p.iconUrl, iconDir)
             : undefined,
@@ -1107,6 +1109,7 @@ export function buildCharacterCombatJson(
   const passivesWithIconFile = hasPassives
     ? enrichedProfile.passives.map((p, idx) => ({
         ...p,
+        ...resolvePassiveModifiers(p.effectIds),
         iconFile: p.iconUrl
           ? buildPassiveIconRelPath(idx, p.name, p.iconUrl, iconDir)
           : undefined,
