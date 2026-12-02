@@ -73,7 +73,12 @@ function jobText(job: AdminJob): string {
  * Aba Release: o que está publicado em teste (ninjas-dev) e em produção (ninjas),
  * com promover e remover. As mudanças rodam no GitHub (workflow "Gerenciar ninjas").
  */
-export function ReleaseManagerView() {
+export function ReleaseManagerView({
+  catalogNames = {},
+}: {
+  /** Nomes de exibição por id, vindos do catálogo carregado no Studio. */
+  catalogNames?: Record<string, string>;
+}) {
   const [token, setToken] = useState(() => loadSavedToken());
   const [tokenDraft, setTokenDraft] = useState('');
   const [remember, setRemember] = useState(true);
@@ -87,6 +92,8 @@ export function ReleaseManagerView() {
 
   const [jobs, setJobs] = useState<AdminJob[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
+  const catalogNamesRef = useRef(catalogNames);
+  catalogNamesRef.current = catalogNames;
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
 
@@ -94,7 +101,7 @@ export function ReleaseManagerView() {
     setLoading(true);
     setLoadError(null);
     try {
-      const result = await loadCatalog(token);
+      const result = await loadCatalog(token, catalogNamesRef.current);
       setRows(result.rows);
       setDevExists(result.devExists);
     } catch (err) {

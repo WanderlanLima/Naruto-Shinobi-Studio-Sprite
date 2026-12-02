@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ArrowRight, ChevronDown, Globe, HardDrive, SlidersHorizontal, WifiOff, X } from 'lucide-react';
 import { GameExportView } from './components/GameExportView';
 import { NinjaCatalog } from './components/NinjaCatalog';
@@ -398,6 +398,12 @@ export default function App() {
     },
     []
   );
+
+  const releaseNames = useMemo(() => {
+    const names: Record<string, string> = {};
+    for (const n of activeCatalog?.ninjas ?? []) if (n.name) names[n.id] = n.name;
+    return names;
+  }, [activeCatalog]);
 
   const topBarAction: {
     label: string;
@@ -853,7 +859,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'release' && <ReleaseManagerView />}
+        {activeTab === 'release' && <ReleaseManagerView catalogNames={releaseNames} />}
 
         {activeTab === 'backup' && (
           <OfflineBackupView

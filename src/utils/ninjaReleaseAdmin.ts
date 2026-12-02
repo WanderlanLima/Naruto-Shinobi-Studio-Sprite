@@ -1,5 +1,4 @@
 import {
-  NINJA_MANIFEST_FILE,
   NINJA_RELEASE_DEV_TAG,
   NINJA_RELEASE_PROD_TAG,
 } from './githubReleaseUploader';
@@ -7,7 +6,11 @@ import {
 /**
  * Leitura e gestão dos ninjas publicados nos releases do jogo, para a aba Release.
  *
- * Ler é feito direto pela API do GitHub (funciona no GitHub Pages). Promover e remover
+ * Ler usa só a lista de arquivos do release, pela API do GitHub: o conteúdo dos arquivos
+ * (inclusive o manifest.json) é servido por outro endereço que não libera o navegador (CORS),
+ * então versão, tamanho e data saem do nome e dos dados de cada pacote `<id>_v<versão>.zip`.
+ * O nome de exibição vem do catálogo do Studio (ou de nomes já vistos neste aparelho).
+ * Promover e remover
  * mexem em arquivos grandes do release, que o navegador não consegue enviar, então o Studio
  * dispara o workflow "Gerenciar ninjas" do repositório do jogo, que faz o trabalho nos
  * servidores do GitHub, e acompanha a execução até terminar.
@@ -18,6 +21,8 @@ const API = 'https://api.github.com';
 const WORKFLOW_FILE = 'ninjas.yml';
 const WORKFLOW_REF = 'main';
 const TOKEN_STORAGE_KEY = 'shinobi_release_admin_token_v1';
+const NAMES_STORAGE_KEY = 'shinobi_release_admin_names_v1';
+const PACKAGE_RE = /^(.+)_v(\d+)\.zip$/;
 
 export type ReleaseChannelKey = 'dev' | 'producao';
 
@@ -59,7 +64,8 @@ export interface AdminJob {
 
 interface GitHubAsset {
   name: string;
-  url: string;
+  size: number;
+  updated_at: string;
   browser_download_url: string;
 }
 
@@ -145,43 +151,58 @@ function explain(status: number, detail: string): string {
 async function fetchChannel(tag: string, token: string): Promise<ChannelState> {
   let release: GitHubRelease;
   try {
-    const resp = await request(`/repos/${GAME_REPO}/releases/tags/${tag}`, token);
+    const resp = await request(`/repos/${GAME_REPO}/releases/tags/${tag}`, token, {
+      cache: 'no-store',
+    });
     release = (await resp.json()) as GitHubRelease;
   } catch (err) {
     if (err instanceof AdminApiError && err.status === 404) return { exists: false, ninjas: [] };
     throw err;
   }
-  const manifestAsset = release.assets.find((a) => a.name === NINJA_MANIFEST_FILE);
-  if (!manifestAsset) return { exists: true, ninjas: [] };
-
-  const resp = await request(manifestAsset.url, token, {
-    headers: { Accept: 'application/octet-stream' },
-    cache: 'no-store',
-  });
-  const data = (await resp.json()) as {
-    ninjas?: Array<Record<string, unknown>>;
-  };
-  const byName = new Map(release.assets.map((a) => [a.name, a.browser_download_url]));
-  const ninjas: PublishedNinja[] = [];
-  for (const raw of data.ninjas ?? []) {
-    const id = typeof raw.id === 'string' ? raw.id : '';
-    if (!id) continue;
-    const thumb = typeof raw.thumb === 'string' ? raw.thumb : '';
-    ninjas.push({
+  const byName = new Map(release.assets.map((a) => [a.name, a]));
+  const latest = new Map<string, PublishedNinja>();
+  for (const asset of release.assets) {
+    const match = PACKAGE_RE.exec(asset.name);
+    if (!match) continue;
+    const [, id, versionText] = match;
+    const version = Number(versionText);
+    // Sobra de um envio interrompido: fica a versão mais alta.
+    if ((latest.get(id)?.version ?? -1) >= version) continue;
+    const thumb = byName.get(`${id}_v${version}_miniatura.png`);
+    latest.set(id, {
       id,
-      name: typeof raw.name === 'string' && raw.name ? raw.name : id,
-      file: typeof raw.file === 'string' ? raw.file : '',
-      version: Number(raw.version) || 0,
-      size: Number(raw.size) || 0,
-      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
-      thumbUrl: (thumb && byName.get(thumb)) || null,
+      name: id,
+      file: asset.name,
+      version,
+      size: asset.size,
+      updatedAt: asset.updated_at,
+      thumbUrl: thumb?.browser_download_url ?? null,
     });
   }
-  return { exists: true, ninjas };
+  return { exists: true, ninjas: [...latest.values()] };
+}
+
+function loadKnownNames(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(NAMES_STORAGE_KEY) || '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function saveKnownNames(names: Record<string, string>): void {
+  try {
+    localStorage.setItem(NAMES_STORAGE_KEY, JSON.stringify(names));
+  } catch {
+    // sem persistência: os nomes valem só nesta sessão
+  }
 }
 
 /** Lê os dois canais e junta por ninja, em ordem alfabética. */
-export async function loadCatalog(token: string): Promise<{
+export async function loadCatalog(
+  token: string,
+  catalogNames: Record<string, string> = {}
+): Promise<{
   rows: CatalogRow[];
   devExists: boolean;
   prodExists: boolean;
@@ -190,6 +211,9 @@ export async function loadCatalog(token: string): Promise<{
     fetchChannel(NINJA_RELEASE_DEV_TAG, token),
     fetchChannel(NINJA_RELEASE_PROD_TAG, token),
   ]);
+  const names = { ...loadKnownNames(), ...catalogNames };
+  if (Object.keys(catalogNames).length) saveKnownNames(names);
+  for (const n of [...dev.ninjas, ...prod.ninjas]) n.name = names[n.id] || n.id;
   const rows = new Map<string, CatalogRow>();
   const row = (n: PublishedNinja) => {
     const existing = rows.get(n.id);
@@ -202,8 +226,7 @@ export async function loadCatalog(token: string): Promise<{
   for (const n of dev.ninjas) {
     const r = row(n);
     r.dev = n;
-    // o nome e a miniatura de teste são os mais recentes
-    r.name = n.name;
+    // a miniatura de teste é a mais recente
     r.thumbUrl = n.thumbUrl ?? r.thumbUrl;
   }
   return {
