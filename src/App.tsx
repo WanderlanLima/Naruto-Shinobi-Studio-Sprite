@@ -5,6 +5,7 @@ import { NinjaCatalog } from './components/NinjaCatalog';
 import { OfflineBackupView } from './components/OfflineBackupView';
 import { OfflineIndicator, PWAInstallAction } from './components/PWAInstallBanner';
 import { StudioStage } from './components/StudioStage';
+import { ReleaseManagerView } from './components/ReleaseManagerView';
 import { TopBar, type TopBarActionIcon, type WorkspaceTab } from './components/TopBar';
 import {
   getOfflineZipSnapshot,
@@ -411,7 +412,7 @@ export default function App() {
           disabled: !studioExportPayload?.frames.length,
           onClick: () => setStudioCompleteExportSignal((v) => v + 1),
         }
-      : activeTab === 'backup' || activeTab === 'game_export'
+      : activeTab === 'backup' || activeTab === 'game_export' || activeTab === 'release'
       ? {
           label: 'Ir ao catálogo',
           icon: 'catalog',
@@ -851,6 +852,8 @@ export default function App() {
             isOfflineMode={isOfflineMode}
           />
         )}
+
+        {activeTab === 'release' && <ReleaseManagerView />}
 
         {activeTab === 'backup' && (
           <OfflineBackupView
