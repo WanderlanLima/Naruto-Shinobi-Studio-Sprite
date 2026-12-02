@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Terminal, X } from 'lucide-react';
 import { buildTermuxReleaseCommand, termuxZipFilename } from '../utils/termuxReleasePublish';
+import { ReleaseChannelPicker, type ReleaseChannel } from './ReleaseChannelPicker';
 
 const SETUP_PACKAGES_COMMAND = 'pkg install python curl';
 const SETUP_STORAGE_COMMAND = 'termux-setup-storage';
@@ -49,11 +50,12 @@ export function TermuxReleasePublishModal({
   onClose,
 }: TermuxReleasePublishModalProps) {
   const [token, setToken] = useState('');
+  const [channel, setChannel] = useState<ReleaseChannel>('dev');
   const [copied, setCopied] = useState(false);
 
   const command = useMemo(
-    () => (ninjaId ? buildTermuxReleaseCommand({ ninjaId, token }) : ''),
-    [ninjaId, token],
+    () => (ninjaId ? buildTermuxReleaseCommand({ ninjaId, token, destino: channel }) : ''),
+    [ninjaId, token, channel],
   );
 
   if (!open) return null;
@@ -106,6 +108,15 @@ export function TermuxReleasePublishModal({
           </li>
           <li>Cole o comando de envio abaixo no Termux e aperte Enter.</li>
         </ol>
+
+        <div className="mb-4">
+          <ReleaseChannelPicker value={channel} onChange={setChannel} />
+          {channel === 'producao' && (
+            <p className="mt-1 text-[11px] text-rose-300">
+              O Termux vai pedir para digitar <span className="font-mono">sim</span> antes de enviar.
+            </p>
+          )}
+        </div>
 
         <label className="mb-1 block text-xs font-medium text-slate-300" htmlFor="termux-release-key">
           Chave do GitHub (token)

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """
-Publica ninjas no release "ninjas" do repositório do jogo (uso no Termux).
+Publica ninjas nos releases do repositório do jogo (uso no Termux).
+
+Destinos:
+  dev       -> release "ninjas-dev", lido só pelo app Shinobi DEV (padrão)
+  producao  -> release "ninjas", lido pelo app principal
+Publique primeiro em dev, teste no Shinobi DEV e só depois em produção.
 
 Cada ninja é uma pasta completa exportada pelo Studio, guardada como <id>_completo.zip.
 O zip é enviado como está. A miniatura sai de artes/08_avatar_*.png dentro do zip.
@@ -14,6 +19,7 @@ Uso:
   python3 publicar_ninjas.py vdfno_100304_completo.zip vdfno_100311_completo.zip
   python3 publicar_ninjas.py --todos               # envia todos os *_completo.zip da pasta
   python3 publicar_ninjas.py --simular ...         # mostra o que faria, sem enviar nada
+  python3 publicar_ninjas.py --destino producao ... # envia para o app principal (pede confirmação)
 
 Token: arquivo ~/.config/shinobi/github_token (token com permissão de escrita em Contents),
 ou variável de ambiente GITHUB_TOKEN. O token nunca fica neste arquivo.
@@ -34,7 +40,21 @@ import zipfile
 from pathlib import Path
 
 REPO = "WanderlanLima/Shinobi"
-TAG = "ninjas"
+DESTINOS = {
+    "dev": {
+        "tag": "ninjas-dev",
+        "nome": "Ninjas do jogo (DEV)",
+        "descricao": "Ninjas em teste. Lido só pelo app Shinobi DEV; o app principal não usa este release.",
+        "prerelease": True,
+    },
+    "producao": {
+        "tag": "ninjas",
+        "nome": "Ninjas do jogo",
+        "descricao": "Catálogo de ninjas publicado pelo Studio. Os arquivos são baixados automaticamente pelo jogo.",
+        "prerelease": False,
+    },
+}
+TAG_PRODUCAO = DESTINOS["producao"]["tag"]
 API = "https://api.github.com"
 UPLOADS = "https://uploads.github.com"
 API_VERSION = "2022-11-28"
@@ -98,23 +118,41 @@ def baixar_asset(token: str, asset: dict) -> bytes:
         return resp.read()
 
 
-def obter_release(token: str) -> dict:
-    rel = api(token, "GET", f"/repos/{REPO}/releases/tags/{TAG}")
+def obter_release(token: str, destino: dict, simular: bool = False) -> dict | None:
+    tag = destino["tag"]
+    rel = api(token, "GET", f"/repos/{REPO}/releases/tags/{tag}")
+    if rel is None and simular:
+        print(f"Release '{tag}' não existe; seria criado no envio de verdade.")
+        return None
     if rel is None:
-        print(f"Release '{TAG}' não existe. Criando...")
+        print(f"Release '{tag}' não existe. Criando...")
         rel = api(
             token,
             "POST",
             f"/repos/{REPO}/releases",
             {
-                "tag_name": TAG,
-                "name": "Ninjas do jogo",
-                "body": "Catálogo de ninjas publicado pelo Studio. Os arquivos são baixados automaticamente pelo jogo.",
+                "tag_name": tag,
+                "name": destino["nome"],
+                "body": destino["descricao"],
                 "draft": False,
-                "prerelease": False,
+                # Pré-release nunca vira "latest": o atualizador do app principal não a enxerga.
+                "prerelease": destino["prerelease"],
+                "make_latest": "false",
             },
         )
     return rel
+
+
+def versoes_producao(token: str) -> dict:
+    """Versão de cada ninja em produção. Usada para a numeração do dev seguir em frente."""
+    rel = api(token, "GET", f"/repos/{REPO}/releases/tags/{TAG_PRODUCAO}")
+    if rel is None:
+        return {}
+    asset = achar(listar_assets(token, rel["id"]), MANIFEST)
+    if not asset:
+        return {}
+    dados = json.loads(baixar_asset(token, asset))
+    return {n["id"]: int(n.get("version", 0)) for n in dados.get("ninjas", []) if n.get("id")}
 
 
 def listar_assets(token: str, release_id: int) -> list:
@@ -220,8 +258,9 @@ def escolher_zips_interativo(pasta: Path) -> list[Path]:
     return escolhidos
 
 
-def publicar(zips: list[Path], simular: bool) -> None:
+def publicar(zips: list[Path], simular: bool, destino: dict) -> None:
     token = ler_token()
+    print(f"Destino: {destino['nome']} (release '{destino['tag']}')")
     pasta_tmp = Path.home() / ".cache" / "shinobi_publicar"
 
     ninjas = []
@@ -234,9 +273,11 @@ def publicar(zips: list[Path], simular: bool) -> None:
     if not ninjas:
         raise Falha("Nenhum ninja válido para enviar.")
 
-    rel = obter_release(token)
-    rel_id = rel["id"]
-    assets = listar_assets(token, rel_id)
+    rel = obter_release(token, destino, simular)
+    rel_id = rel["id"] if rel else None
+    # Em dev, a versão continua a partir da de produção, para nunca "voltar" ao promover.
+    em_producao = versoes_producao(token) if destino["tag"] != TAG_PRODUCAO else {}
+    assets = listar_assets(token, rel_id) if rel_id else []
     manifesto = {"schemaVersion": 1, "generatedAt": "", "ninjas": []}
     if (manifest_asset := achar(assets, MANIFEST)):
         manifesto = json.loads(baixar_asset(token, manifest_asset))
@@ -254,7 +295,7 @@ def publicar(zips: list[Path], simular: bool) -> None:
             print(f"[IGUAL] {ninja['name']} ({nid}): já está no release com este conteúdo.")
             continue
 
-        versao = (anterior["version"] + 1) if anterior else 1
+        versao = max(anterior["version"] if anterior else 0, em_producao.get(nid, 0)) + 1
         arquivo = f"{nid}_v{versao}.zip"
         miniatura_nome = f"{nid}_v{versao}_miniatura.png"
         acao = "ATUALIZAR" if anterior else "NOVO"
@@ -315,7 +356,14 @@ def main() -> int:
     parser.add_argument("zips", nargs="*", type=Path, help="zips *_completo.zip dos ninjas")
     parser.add_argument("--todos", action="store_true", help="envia todos os *_completo.zip da pasta")
     parser.add_argument("--simular", action="store_true", help="mostra o que faria, sem enviar")
+    parser.add_argument(
+        "--destino",
+        choices=sorted(DESTINOS),
+        default="dev",
+        help="dev (padrão): só o app Shinobi DEV vê; producao: o app principal vê",
+    )
     args = parser.parse_args()
+    destino = DESTINOS[args.destino]
 
     try:
         if args.zips:
@@ -324,7 +372,12 @@ def main() -> int:
             zips = sorted(p.resolve() for p in Path.cwd().iterdir() if p.name.endswith(MIN_SUFFIX))
         else:
             zips = escolher_zips_interativo(Path.cwd())
-        publicar(zips, args.simular)
+        if args.destino == "producao" and not args.simular:
+            resposta = input("Enviar para PRODUÇÃO (todos os jogadores)? Digite 'sim': ").strip().lower()
+            if resposta != "sim":
+                print("Cancelado. Nada foi enviado.")
+                return 1
+        publicar(zips, args.simular, destino)
         return 0
     except KeyboardInterrupt:
         print("\nInterrompido. O que já foi enviado continua no release; rode de novo para o resto.")

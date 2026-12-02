@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
-  NINJA_RELEASE_DEFAULT_TAG,
+  NINJA_RELEASE_DEV_TAG,
+  NINJA_RELEASE_PROD_TAG,
   type NinjaReleaseTarget,
   type PublishNinjaResult,
 } from '../utils/githubReleaseUploader';
+import { ReleaseChannelPicker, type ReleaseChannel } from './ReleaseChannelPicker';
 
 const REPO_STORAGE_KEY = 'shinobi_release_repo_v1';
 const DEFAULT_REPO = 'WanderlanLima/Shinobi';
@@ -31,7 +33,8 @@ export function NinjaReleasePublishModal({
   onPublish,
 }: NinjaReleasePublishModalProps) {
   const [repo, setRepo] = useState(DEFAULT_REPO);
-  const [tag, setTag] = useState(NINJA_RELEASE_DEFAULT_TAG);
+  const [channel, setChannel] = useState<ReleaseChannel>('dev');
+  const [confirmProd, setConfirmProd] = useState(false);
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +49,9 @@ export function NinjaReleasePublishModal({
       // armazenamento indisponível: usa o padrão
     }
     setRepo(savedRepo || DEFAULT_REPO);
+    // Toda abertura volta para teste: produção precisa ser escolhida de propósito.
+    setChannel('dev');
+    setConfirmProd(false);
     setError(null);
     setResult(null);
   }, [open]);
@@ -61,7 +67,7 @@ export function NinjaReleasePublishModal({
   const submit = async () => {
     const target: NinjaReleaseTarget = {
       repo: repo.trim(),
-      tag: tag.trim() || NINJA_RELEASE_DEFAULT_TAG,
+      tag: channel === 'producao' ? NINJA_RELEASE_PROD_TAG : NINJA_RELEASE_DEV_TAG,
       token: token.trim(),
     };
     try {
@@ -85,7 +91,11 @@ export function NinjaReleasePublishModal({
     }
   };
 
-  const canSubmit = !busy && repo.trim().length > 0 && token.trim().length > 0;
+  const canSubmit =
+    !busy &&
+    repo.trim().length > 0 &&
+    token.trim().length > 0 &&
+    (channel === 'dev' || confirmProd);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4">
@@ -125,15 +135,26 @@ export function NinjaReleasePublishModal({
               className="rounded-lg border border-white/10 bg-[#090B10] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-400/60"
             />
           </label>
-          <label className="grid gap-1 text-xs text-slate-300">
-            Tag do release
-            <input
-              value={tag}
-              onChange={(e) => setTag(e.target.value)}
-              disabled={busy}
-              className="rounded-lg border border-white/10 bg-[#090B10] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-400/60"
-            />
-          </label>
+          <ReleaseChannelPicker
+            value={channel}
+            onChange={(v) => {
+              setChannel(v);
+              setConfirmProd(false);
+            }}
+            disabled={busy}
+          />
+          {channel === 'producao' && (
+            <label className="flex items-start gap-2 text-xs text-rose-200">
+              <input
+                type="checkbox"
+                checked={confirmProd}
+                onChange={(e) => setConfirmProd(e.target.checked)}
+                disabled={busy}
+                className="mt-0.5"
+              />
+              Já testei este ninja no Shinobi DEV e quero enviar para todos os jogadores.
+            </label>
+          )}
           <label className="grid gap-1 text-xs text-slate-300">
             Token do GitHub (permissão de escrita em Contents)
             <input

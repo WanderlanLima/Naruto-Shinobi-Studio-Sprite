@@ -14,7 +14,12 @@ const API_BASE = 'https://api.github.com';
 const RELEASE_ASSET_RELAY = '/api/github-release-asset';
 const API_VERSION = '2022-11-28';
 
-export const NINJA_RELEASE_DEFAULT_TAG = 'ninjas';
+/** Release de produção: lido pelo app principal do jogo. */
+export const NINJA_RELEASE_PROD_TAG = 'ninjas';
+/** Release de testes: lido só pelo app Shinobi DEV (que também usa produção para o que faltar). */
+export const NINJA_RELEASE_DEV_TAG = 'ninjas-dev';
+/** Publicar vai para o canal de testes, a menos que produção seja escolhida de propósito. */
+export const NINJA_RELEASE_DEFAULT_TAG = NINJA_RELEASE_DEV_TAG;
 export const NINJA_MANIFEST_FILE = 'manifest.json';
 
 export interface NinjaReleaseTarget {
@@ -137,19 +142,49 @@ async function getOrCreateRelease(
     if (!(err instanceof ReleaseApiError) || err.status !== 404) throw err;
   }
 
+  const isProd = tag === NINJA_RELEASE_PROD_TAG;
   const resp = await githubRequest(`${API_BASE}/repos/${owner}/${name}/releases`, token, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       tag_name: tag,
-      name: 'Ninjas do jogo',
-      body: 'Catálogo de ninjas publicado pelo Studio. Os arquivos são baixados automaticamente pelo jogo.',
+      name: isProd ? 'Ninjas do jogo' : 'Ninjas do jogo (DEV)',
+      body: isProd
+        ? 'Catálogo de ninjas publicado pelo Studio. Os arquivos são baixados automaticamente pelo jogo.'
+        : 'Ninjas em teste. Lido só pelo app Shinobi DEV; o app principal não usa este release.',
       draft: false,
-      prerelease: false,
+      // Pré-release nunca vira "latest": o atualizador do app principal não a enxerga.
+      prerelease: !isProd,
+      make_latest: 'false',
     }),
     signal,
   });
   return (await resp.json()) as GitHubRelease;
+}
+
+/** Versão do ninja no release de produção (0 se não houver release, catálogo ou ninja). */
+async function readProdVersion(
+  owner: string,
+  name: string,
+  ninjaId: string,
+  token: string,
+  signal?: AbortSignal
+): Promise<number> {
+  let release: GitHubRelease;
+  try {
+    const resp = await githubRequest(
+      `${API_BASE}/repos/${owner}/${name}/releases/tags/${NINJA_RELEASE_PROD_TAG}`,
+      token,
+      { signal }
+    );
+    release = (await resp.json()) as GitHubRelease;
+  } catch (err) {
+    if (err instanceof ReleaseApiError && err.status === 404) return 0;
+    throw err;
+  }
+  const assets = await listAssets(owner, name, release.id, token, signal);
+  const manifest = await readManifest(assets, token, signal);
+  return manifest.ninjas.find((n) => n.id === ninjaId)?.version ?? 0;
 }
 
 async function listAssets(
@@ -271,7 +306,12 @@ export async function publishNinjaToRelease(
   onProgress?.('Lendo catálogo atual...');
   const manifest = await readManifest(assets, token, signal);
   const previous = manifest.ninjas.find((n) => n.id === ninjaId);
-  const version = (previous?.version ?? 0) + 1;
+  // Fora de produção, a versão continua a partir da de produção, para nunca "voltar" ao promover.
+  const prodVersion =
+    tag === NINJA_RELEASE_PROD_TAG
+      ? 0
+      : await readProdVersion(owner, name, ninjaId, token, signal);
+  const version = Math.max(previous?.version ?? 0, prodVersion) + 1;
 
   onProgress?.('Calculando SHA-256...');
   const sha256 = await sha256Hex(zipBlob);

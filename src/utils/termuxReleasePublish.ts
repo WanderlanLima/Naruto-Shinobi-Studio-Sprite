@@ -30,13 +30,19 @@ export interface TermuxReleaseCommandInput {
   ninjaId: string;
   /** Chave do GitHub digitada no Studio. Vazia = usa o token já salvo no Termux. */
   token: string;
+  /** Release de destino. Padrão: dev (só o app Shinobi DEV recebe). */
+  destino?: 'dev' | 'producao';
 }
 
 /**
  * Gera o bloco único para colar no Termux: grava o token (se informado),
  * grava o script de publicação e envia o ZIP do ninja ao release do jogo.
  */
-export function buildTermuxReleaseCommand({ ninjaId, token }: TermuxReleaseCommandInput): string {
+export function buildTermuxReleaseCommand({
+  ninjaId,
+  token,
+  destino = 'dev',
+}: TermuxReleaseCommandInput): string {
   const zipPath = `${TERMUX_DOWNLOADS_DIR}/${termuxZipFilename(ninjaId)}`;
   const lines: string[] = [];
 
@@ -48,7 +54,8 @@ export function buildTermuxReleaseCommand({ ninjaId, token }: TermuxReleaseComma
   }
   lines.push(`echo '${toBase64Utf8(publisherSource)}' | base64 -d > ${TERMUX_SCRIPT_PATH}`);
   // sem aspas: o ~ precisa ser expandido pelo shell (o nome do zip só tem caracteres seguros)
-  lines.push(`python3 ${TERMUX_SCRIPT_PATH} ${zipPath}`);
+  // Produção: o script ainda pede para digitar "sim" no Termux antes de enviar.
+  lines.push(`python3 ${TERMUX_SCRIPT_PATH} --destino ${destino} ${zipPath}`);
 
   return lines.join('\n');
 }
