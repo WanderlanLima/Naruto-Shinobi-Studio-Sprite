@@ -66,6 +66,8 @@ export interface NinjaRow {
   efeitos?: Partial<Record<MoveKey, string[]>>;
   passiva?: string;
   ajusteAutomatico?: boolean;
+  /** Texto próprio de cada golpe; vazio = descrição automática. */
+  descricoes?: Partial<Record<MoveKey, string>>;
   [extra: string]: unknown;
 }
 
@@ -174,6 +176,9 @@ export function rowProblems(row: NinjaRow): string[] {
   if (!int(row.dano) || (row.dano as number) < 5 || (row.dano as number) > 80) out.push('Dano precisa ser um número inteiro de 5 a 80.');
   for (const m of ['ataque', 'habilidade'] as const) {
     if (row.efeitos?.[m]?.includes('paralisia')) out.push('Paralisia só pode estar no Ôgi.');
+  }
+  for (const [m, t] of Object.entries(row.descricoes ?? {})) {
+    if ((t ?? '').trim().length > 240) out.push(`A descrição do ${m === 'ogi' ? 'Ôgi' : m === 'habilidade' ? 'jutsu' : 'ataque'} passa de 240 letras.`);
   }
   return out;
 }
@@ -308,4 +313,46 @@ export async function findSimulationRun(token: string, pedido: string): Promise<
   };
   const run = body.workflow_runs.find((r) => r.display_title === `Simulação ${pedido}`);
   return run ? { status: run.status, conclusion: run.conclusion, url: run.html_url } : null;
+}
+
+// ── descrição automática dos golpes (mesma regra do jogo: MoveDescriptions) ──
+
+const STATUS_TURN_KEYS: Record<string, [string, number]> = {
+  paralisia: ['paralisiaTurnos', 1],
+  selamento: ['selamentoTurnos', 1],
+  lentidao: ['lentidaoTurnos', 2],
+  chamas: ['chamasTurnos', 2],
+  veneno: ['venenoTurnos', 3],
+  suprimido: ['suprimidoTurnos', 2],
+};
+
+function multText(v: number): string {
+  return v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+}
+
+/** Texto que o jogo mostra quando o golpe não tem descrição própria. */
+export function autoMoveDescription(table: BalanceTableJson, move: MoveKey, row: NinjaRow): string {
+  const shape = row.formatos?.[move] ?? 'unico';
+  const parts: string[] = [
+    shape === 'linha'
+      ? 'Tiro que atravessa: acerta em cheio o primeiro inimigo e de raspão quem estiver no caminho.'
+      : shape === 'area'
+      ? 'Explosão grande: acerta em cheio o alvo e de raspão quem estiver perto.'
+      : 'Tiro normal.',
+  ];
+  if (move === 'habilidade') parts.push(`Dano ×${multText(table.regras?.multHabilidade ?? 1.38)}.`);
+  else if (move === 'ogi') parts.push(`Golpe supremo: dano ×${multText(table.regras?.multOgi ?? 2.05)}.`);
+  else parts.push('Dano normal; acertar enche mais chakra.');
+  const effects = (row.efeitos?.[move] ?? []).map((k) => {
+    const [key, def] = STATUS_TURN_KEYS[k] ?? ['', 1];
+    const n = (key && table.efeitos?.[key]) || def;
+    const label = STATUSES.find((s) => s.key === k)?.label ?? k;
+    return `${label} (${n === 1 ? '1 turno' : `${n} turnos`})`;
+  });
+  if (effects.length) {
+    parts.push(
+      `Aplica ${effects.length === 1 ? effects[0] : `${effects.slice(0, -1).join(', ')} e ${effects[effects.length - 1]}`}.`
+    );
+  }
+  return parts.join(' ');
 }

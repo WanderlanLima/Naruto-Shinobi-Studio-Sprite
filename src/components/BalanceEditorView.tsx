@@ -32,6 +32,7 @@ import {
   TABLE_PATH,
   defaultsOf,
   findSimulationRun,
+  autoMoveDescription,
   latestAutoRun,
   readRepoJson,
   readSimulation,
@@ -653,6 +654,7 @@ export function BalanceEditorView({ catalogNames }: Props) {
         <NinjaEditor
           editing={editing}
           defaults={defaults}
+          table={table}
           saving={saving}
           canSave={!!token}
           onClose={() => setEditing(null)}
@@ -681,6 +683,7 @@ export function BalanceEditorView({ catalogNames }: Props) {
 function NinjaEditor({
   editing,
   defaults,
+  table,
   saving,
   canSave,
   onClose,
@@ -692,6 +695,7 @@ function NinjaEditor({
 }: {
   editing: Editing;
   defaults: Defaults;
+  table: BalanceTableJson;
   saving: boolean;
   canSave: boolean;
   onClose: () => void;
@@ -842,6 +846,17 @@ function NinjaEditor({
                   );
                 })}
               </div>
+              <label className={`${label} mt-2`}>
+                Descrição (vazio = automática)
+                <textarea
+                  rows={2}
+                  maxLength={240}
+                  className={`${input} resize-y`}
+                  value={row.descricoes?.[m.key] ?? ''}
+                  placeholder={autoMoveDescription(table, m.key, row)}
+                  onChange={(e) => set({ descricoes: { ...(row.descricoes ?? {}), [m.key]: e.target.value } })}
+                />
+              </label>
             </div>
           ))}
 
@@ -1148,6 +1163,13 @@ function cleanRow(row: NinjaRow): NinjaRow {
   const ef: NinjaRow['efeitos'] = {};
   for (const m of MOVES) if (row.efeitos?.[m.key]?.length) ef[m.key] = row.efeitos[m.key];
   clean.efeitos = ef;
+  const desc: NinjaRow['descricoes'] = {};
+  for (const m of MOVES) {
+    const t = row.descricoes?.[m.key]?.trim();
+    if (t) desc[m.key] = t;
+  }
+  if (Object.keys(desc).length) clean.descricoes = desc;
+  else delete clean.descricoes;
   return clean;
 }
 
