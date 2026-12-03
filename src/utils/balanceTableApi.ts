@@ -281,13 +281,13 @@ export interface SimulationRun {
   url: string;
 }
 
-/** Pede ao GitHub para simular a tabela em rascunho. Devolve o identificador do pedido. */
+/** Pede ao GitHub para simular a tabela em rascunho (workflow da dev). Devolve o identificador do pedido. */
 export async function startSimulation(token: string, draft: BalanceTableJson): Promise<string> {
   const pedido = `${Date.now()}-${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`;
   await request(`/repos/${GAME_REPO}/actions/workflows/${SIMULATION_WORKFLOW}/dispatches`, token, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ref: 'main', inputs: { pedido, tabela: encodeBase64Utf8(JSON.stringify(draft)) } }),
+    body: JSON.stringify({ ref: 'dev', inputs: { pedido, tabela: encodeBase64Utf8(JSON.stringify(draft)) } }),
   });
   return pedido;
 }
