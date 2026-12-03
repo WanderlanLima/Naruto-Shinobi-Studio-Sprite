@@ -254,9 +254,9 @@ export interface AutoRun {
   createdAt: string;
 }
 
-/** Última execução do "Equilíbrio automático" na dev. */
+/** Última execução do "Equilíbrio automático" (ela sempre trabalha na dev, venha da dev ou do agendamento). */
 export async function latestAutoRun(token: string): Promise<AutoRun | null> {
-  const resp = await request(`/repos/${GAME_REPO}/actions/runs?branch=dev&per_page=15&t=${Date.now()}`, token, {
+  const resp = await request(`/repos/${GAME_REPO}/actions/runs?per_page=20&t=${Date.now()}`, token, {
     cache: 'no-store',
   });
   const body = (await resp.json()) as {
