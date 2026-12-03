@@ -265,3 +265,47 @@ export async function latestAutoRun(token: string): Promise<AutoRun | null> {
   const run = body.workflow_runs.find((r) => r.name === AUTO_WORKFLOW_NAME);
   return run ? { status: run.status, conclusion: run.conclusion, url: run.html_url, createdAt: run.created_at } : null;
 }
+
+// ── simulação sem salvar ──────────────────────────────────────────────
+
+export const SIMULATION_BRANCH = 'simulacoes';
+const SIMULATION_WORKFLOW = 'simular.yml';
+
+export interface SimulationResult extends Partial<BalanceReport> {
+  erros?: string[];
+}
+
+export interface SimulationRun {
+  status: string;
+  conclusion: string | null;
+  url: string;
+}
+
+/** Pede ao GitHub para simular a tabela em rascunho. Devolve o identificador do pedido. */
+export async function startSimulation(token: string, draft: BalanceTableJson): Promise<string> {
+  const pedido = `${Date.now()}-${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`;
+  await request(`/repos/${GAME_REPO}/actions/workflows/${SIMULATION_WORKFLOW}/dispatches`, token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ref: 'main', inputs: { pedido, tabela: encodeBase64Utf8(JSON.stringify(draft)) } }),
+  });
+  return pedido;
+}
+
+/** Resultado do pedido, ou null enquanto ainda não terminou. */
+export async function readSimulation(token: string, pedido: string): Promise<SimulationResult | null> {
+  const file = await readRepoJson<SimulationResult>(`resultados/${pedido}.json`, SIMULATION_BRANCH, token);
+  return file?.data ?? null;
+}
+
+/** Execução do pedido (para mostrar falha e o link do registro). */
+export async function findSimulationRun(token: string, pedido: string): Promise<SimulationRun | null> {
+  const resp = await request(`/repos/${GAME_REPO}/actions/runs?event=workflow_dispatch&per_page=20&t=${Date.now()}`, token, {
+    cache: 'no-store',
+  });
+  const body = (await resp.json()) as {
+    workflow_runs: Array<{ name: string; display_title: string; status: string; conclusion: string | null; html_url: string }>;
+  };
+  const run = body.workflow_runs.find((r) => r.display_title === `Simulação ${pedido}`);
+  return run ? { status: run.status, conclusion: run.conclusion, url: run.html_url } : null;
+}

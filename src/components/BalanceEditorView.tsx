@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Rocket,
   Sparkles,
+  FlaskConical,
   X,
 } from 'lucide-react';
 import {
@@ -30,8 +31,11 @@ import {
   STATUSES,
   TABLE_PATH,
   defaultsOf,
+  findSimulationRun,
   latestAutoRun,
   readRepoJson,
+  readSimulation,
+  startSimulation,
   rowFromDefaults,
   rowProblems,
   tableToText,
@@ -43,6 +47,7 @@ import {
   type MoveKey,
   type NinjaRow,
   type RepoFile,
+  type SimulationResult,
 } from '../utils/balanceTableApi';
 
 /**
@@ -56,6 +61,17 @@ interface Props {
 }
 
 type Section = 'ninjas' | 'padroes' | 'regras';
+
+interface Simulation {
+  pedido: string;
+  label: string;
+  focusId?: string;
+  startedAt: number;
+  status: 'rodando' | 'pronto' | 'falhou';
+  result?: SimulationResult;
+  url?: string;
+  error?: string;
+}
 
 interface Editing {
   id: string;
@@ -188,6 +204,7 @@ export function BalanceEditorView({ catalogNames }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [section, setSection] = useState<Section>('ninjas');
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [simulation, setSimulation] = useState<Simulation | null>(null);
 
   const table = dev?.data ?? null;
   const defaults = useMemo(() => (table ? defaultsOf(table) : null), [table]);
@@ -315,6 +332,49 @@ export function BalanceEditorView({ catalogNames }: Props) {
       setSaving(false);
     }
   };
+
+  /** Simula uma tabela em rascunho no GitHub, sem salvar. */
+  const simulate = async (draft: BalanceTableJson, label: string, focusId?: string) => {
+    if (!token) return;
+    setError(null);
+    try {
+      const pedido = await startSimulation(token, draft);
+      setSimulation({ pedido, label, focusId, startedAt: Date.now(), status: 'rodando' });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao pedir a simulação.');
+    }
+  };
+
+  useEffect(() => {
+    if (!token || !simulation || simulation.status !== 'rodando') return;
+    const id = window.setTimeout(async () => {
+      try {
+        const result = await readSimulation(token, simulation.pedido);
+        if (result) {
+          setSimulation((s) => (s && s.pedido === simulation.pedido ? { ...s, status: 'pronto', result } : s));
+          return;
+        }
+        const run = await findSimulationRun(token, simulation.pedido);
+        if (run?.status === 'completed' && run.conclusion !== 'success') {
+          setSimulation((s) =>
+            s && s.pedido === simulation.pedido
+              ? { ...s, status: 'falhou', url: run.url, error: 'A simulação falhou no GitHub. Veja o registro.' }
+              : s
+          );
+          return;
+        }
+        if (Date.now() - simulation.startedAt > 12 * 60 * 1000) {
+          setSimulation((s) => (s && s.pedido === simulation.pedido ? { ...s, status: 'falhou', url: run?.url, error: 'A simulação demorou demais.' } : s));
+          return;
+        }
+        setSimulation((s) => (s && s.pedido === simulation.pedido ? { ...s, url: run?.url ?? s.url, startedAt: s.startedAt } : s));
+      } catch {
+        // tenta de novo na próxima volta
+        setSimulation((s) => (s ? { ...s } : s));
+      }
+    }, 10000);
+    return () => window.clearTimeout(id);
+  }, [simulation, token]);
 
   const reportById = useMemo(() => {
     const m = new Map<string, BalanceReport['ninjas'][number]>();
@@ -456,6 +516,10 @@ export function BalanceEditorView({ catalogNames }: Props) {
         </div>
       )}
 
+      {simulation && !editing && (
+        <SimulationPanel simulation={simulation} reportById={reportById} onClose={() => setSimulation(null)} />
+      )}
+
       {/* Seções */}
       <div className="mb-3 flex gap-1 rounded-lg border border-white/10 bg-[#0D0F15] p-1 text-xs">
         {(
@@ -580,6 +644,8 @@ export function BalanceEditorView({ catalogNames }: Props) {
           table={table}
           disabled={!token || saving}
           onSave={(next) => saveTable(next, 'Equilíbrio: regras gerais (Studio)')}
+          onSimulate={(next) => void simulate(next, 'regras em rascunho')}
+          simulating={simulation?.status === 'rodando'}
         />
       )}
 
@@ -590,6 +656,14 @@ export function BalanceEditorView({ catalogNames }: Props) {
           saving={saving}
           canSave={!!token}
           onClose={() => setEditing(null)}
+          simulation={simulation}
+          reportById={reportById}
+          onSimulate={(row) => {
+            const next = clone(table);
+            next.ninjas = { ...next.ninjas, [editing.id]: row };
+            void simulate(next, row.nome || editing.id, editing.id);
+          }}
+          onCloseSimulation={() => setSimulation(null)}
           onSave={async (row) => {
             const next = clone(table);
             next.ninjas = { ...next.ninjas, [editing.id]: row };
@@ -611,6 +685,10 @@ function NinjaEditor({
   canSave,
   onClose,
   onSave,
+  simulation,
+  reportById,
+  onSimulate,
+  onCloseSimulation,
 }: {
   editing: Editing;
   defaults: Defaults;
@@ -618,6 +696,10 @@ function NinjaEditor({
   canSave: boolean;
   onClose: () => void;
   onSave: (row: NinjaRow) => void;
+  simulation: Simulation | null;
+  reportById: Map<string, BalanceReport['ninjas'][number]>;
+  onSimulate: (row: NinjaRow) => void;
+  onCloseSimulation: () => void;
 }) {
   const [row, setRow] = useState<NinjaRow>(editing.row);
   const [role, setRole] = useState('dano');
@@ -802,22 +884,30 @@ function NinjaEditor({
               <button
                 type="button"
                 disabled={!canSave || saving || problems.length > 0}
-                onClick={() => {
-                  const clean: NinjaRow = { ...row };
-                  if (!clean.passiva) delete clean.passiva;
-                  if (!clean.elemento) delete clean.elemento;
-                  const ef: NinjaRow['efeitos'] = {};
-                  for (const m of MOVES) if (row.efeitos?.[m.key]?.length) ef[m.key] = row.efeitos[m.key];
-                  clean.efeitos = ef;
-                  onSave(clean);
-                }}
+                onClick={() => onSave(cleanRow(row))}
                 className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-40 cursor-pointer"
               >
                 {saving ? 'Salvando…' : 'Salvar na dev'}
               </button>
             </div>
           </div>
-          {!canSave && <p className="text-[11px] text-amber-200">Informe o token do GitHub para salvar.</p>}
+          <button
+            type="button"
+            disabled={!canSave || problems.length > 0 || simulation?.status === 'rodando'}
+            onClick={() => onSimulate(cleanRow(row))}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-violet-400/40 px-3 py-2 text-xs text-violet-100 hover:bg-violet-500/10 disabled:opacity-40 cursor-pointer"
+          >
+            {simulation?.status === 'rodando' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            Simular sem salvar
+          </button>
+          {simulation && (
+            <SimulationPanel simulation={simulation} reportById={reportById} onClose={onCloseSimulation} />
+          )}
+          {!canSave && <p className="text-[11px] text-amber-200">Informe o token do GitHub para salvar ou simular.</p>}
         </div>
       </div>
     </div>
@@ -972,10 +1062,14 @@ function RulesEditor({
   table,
   disabled,
   onSave,
+  onSimulate,
+  simulating,
 }: {
   table: BalanceTableJson;
   disabled: boolean;
   onSave: (next: BalanceTableJson) => Promise<boolean>;
+  onSimulate: (next: BalanceTableJson) => void;
+  simulating: boolean;
 }) {
   const [draft, setDraft] = useState<BalanceTableJson>(() => clone(table));
   useEffect(() => setDraft(clone(table)), [table]);
@@ -1025,7 +1119,15 @@ function RulesEditor({
           ))}
         </ul>
       )}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          disabled={disabled || problems.length > 0 || simulating}
+          onClick={() => onSimulate(draft)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/40 px-3 py-2 text-xs text-violet-100 hover:bg-violet-500/10 disabled:opacity-40 cursor-pointer"
+        >
+          <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" /> Simular sem salvar
+        </button>
         <button
           type="button"
           disabled={disabled || problems.length > 0}
@@ -1036,5 +1138,104 @@ function RulesEditor({
         </button>
       </div>
     </div>
+  );
+}
+
+function cleanRow(row: NinjaRow): NinjaRow {
+  const clean: NinjaRow = { ...row };
+  if (!clean.passiva) delete clean.passiva;
+  if (!clean.elemento) delete clean.elemento;
+  const ef: NinjaRow['efeitos'] = {};
+  for (const m of MOVES) if (row.efeitos?.[m.key]?.length) ef[m.key] = row.efeitos[m.key];
+  clean.efeitos = ef;
+  return clean;
+}
+
+// ── resultado da simulação ────────────────────────────────────────────
+
+function SimulationPanel({
+  simulation,
+  reportById,
+  onClose,
+}: {
+  simulation: Simulation;
+  reportById: Map<string, BalanceReport['ninjas'][number]>;
+  onClose: () => void;
+}) {
+  const r = simulation.result;
+  const min = r?.faixa?.min ?? 0.44;
+  const max = r?.faixa?.max ?? 0.57;
+  return (
+    <section className="mb-4 grid gap-2 rounded-xl border border-violet-400/30 bg-violet-950/20 p-3 text-xs" role="status">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 font-medium text-violet-100">
+          {simulation.status === 'rodando' ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          ) : simulation.status === 'falhou' ? (
+            <AlertTriangle className="h-3.5 w-3.5 text-red-300" aria-hidden="true" />
+          ) : (
+            <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          {simulation.status === 'rodando'
+            ? `Simulando ${simulation.label}… (cerca de 2 a 3 minutos; nada foi salvo)`
+            : simulation.status === 'falhou'
+            ? simulation.error
+            : `Simulação de ${simulation.label} (nada foi salvo)`}
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          {simulation.url && (
+            <a href={simulation.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200">
+              Registro <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          )}
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-200 cursor-pointer" aria-label="Fechar simulação">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </span>
+      </div>
+      {r?.erros && (
+        <ul className="grid gap-0.5 text-red-300">
+          {r.erros.map((e) => (
+            <li key={e}>• {e}</li>
+          ))}
+        </ul>
+      )}
+      {r?.ninjas && (
+        <>
+          <ul className="grid gap-1">
+            {r.ninjas.map((n) => {
+              const before = reportById.get(n.id)?.vitorias;
+              const delta = before === undefined ? null : n.vitorias - before;
+              const focus = n.id === simulation.focusId;
+              return (
+                <li
+                  key={n.id}
+                  className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 ${focus ? 'bg-violet-500/20 ring-1 ring-violet-400/50' : ''}`}
+                >
+                  <span className={`truncate ${focus ? 'font-semibold text-white' : 'text-slate-300'}`}>{n.nome}</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    {delta !== null && Math.abs(delta) >= 0.5 && (
+                      <span className="text-[10px] text-slate-500">
+                        antes {before!.toFixed(0)}%
+                      </span>
+                    )}
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-semibold ${
+                        n.situacao === 'ok' ? 'text-emerald-200' : n.situacao === 'forte' ? 'text-red-200' : 'text-sky-200'
+                      }`}
+                    >
+                      {n.vitorias.toFixed(0)}%{n.situacao === 'forte' ? ' ⬆' : n.situacao === 'fraco' ? ' ⬇' : ''}
+                    </span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-[11px] text-slate-500">
+            Faixa equilibrada: {Math.round(min * 100)}% a {Math.round(max * 100)}%. ⬆ forte demais, ⬇ fraco demais.
+          </p>
+        </>
+      )}
+    </section>
   );
 }
