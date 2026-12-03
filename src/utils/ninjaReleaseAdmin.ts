@@ -114,7 +114,7 @@ export function forgetToken(): void {
 
 // ── chamadas ──────────────────────────────────────────────────────────
 
-async function request(path: string, token: string, init: RequestInit = {}): Promise<Response> {
+export async function request(path: string, token: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has('Accept')) headers.set('Accept', 'application/vnd.github+json');
   headers.set('X-GitHub-Api-Version', '2022-11-28');

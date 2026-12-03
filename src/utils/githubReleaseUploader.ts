@@ -38,6 +38,10 @@ export interface NinjaManifestEntry {
   size: number;
   sha256: string;
   updatedAt: string;
+  /** Elemento do ninja (do perfil de combate), para o equilíbrio automático. */
+  nature?: string;
+  /** Função do ninja (dps, tank, support), para o equilíbrio automático. */
+  role?: string;
 }
 
 export interface NinjaManifest {
@@ -51,6 +55,8 @@ export interface PublishNinjaParams {
   ninjaId: string;
   ninjaName: string;
   zipBlob: Blob;
+  nature?: string;
+  role?: string;
   onProgress?: (message: string) => void;
   signal?: AbortSignal;
 }
@@ -293,7 +299,7 @@ function formatMb(bytes: number): string {
 export async function publishNinjaToRelease(
   params: PublishNinjaParams
 ): Promise<PublishNinjaResult> {
-  const { target, ninjaId, ninjaName, zipBlob, onProgress, signal } = params;
+  const { target, ninjaId, ninjaName, zipBlob, nature, role, onProgress, signal } = params;
   const token = target.token.trim();
   if (!token) throw new Error('Informe um token do GitHub com permissão de escrita no repositório.');
   const tag = target.tag.trim() || NINJA_RELEASE_DEFAULT_TAG;
@@ -328,6 +334,8 @@ export async function publishNinjaToRelease(
     size: zipBlob.size,
     sha256,
     updatedAt: new Date().toISOString(),
+    ...(nature ? { nature } : {}),
+    ...(role ? { role } : {}),
   };
   const nextManifest: NinjaManifest = {
     schemaVersion: 1,

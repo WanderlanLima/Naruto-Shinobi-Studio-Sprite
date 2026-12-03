@@ -216,6 +216,17 @@ def ler_ninja(caminho: Path, pasta_extracao: Path) -> dict:
             raise Falha(f"{instrucoes} não existe no zip. Exporte o ninja com a exportação completa.")
         dados = json.loads(z.read(instrucoes))
         nome = (dados.get("displayName") or ninja_id).strip()
+        # elemento e função, para o equilíbrio automático do jogo
+        combate = {}
+        arquivo_combate = f"{ninja_id}/combate_e_habilidades.json"
+        if arquivo_combate in nomes:
+            try:
+                combate = json.loads(z.read(arquivo_combate))
+            except json.JSONDecodeError:
+                combate = {}
+        perfil = combate.get("combatProfile") if isinstance(combate.get("combatProfile"), dict) else {}
+        natureza = combate.get("nature") or combate.get("natureLabel") or perfil.get("nature") or perfil.get("natureLabel")
+        funcao = combate.get("combatRole") or perfil.get("combatRole")
         imagens = sorted(
             n for n in nomes if n.startswith(f"{ninja_id}/artes/") and n.lower().endswith(".png")
         )
@@ -233,7 +244,8 @@ def ler_ninja(caminho: Path, pasta_extracao: Path) -> dict:
         pasta_extracao.mkdir(parents=True, exist_ok=True)
         miniatura = pasta_extracao / f"{ninja_id}_miniatura.png"
         miniatura.write_bytes(z.read(escolhida))
-    return {"id": ninja_id, "name": nome, "zip": caminho, "miniatura": miniatura}
+    return {"id": ninja_id, "name": nome, "zip": caminho, "miniatura": miniatura,
+            "nature": natureza, "role": funcao}
 
 
 def escolher_zips_interativo(pasta: Path) -> list[Path]:
@@ -324,6 +336,9 @@ def publicar(zips: list[Path], simular: bool, destino: dict) -> None:
             "sha256": sha,
             "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         }
+        for chave in ("nature", "role"):
+            if ninja.get(chave):
+                entrada[chave] = ninja[chave]
         por_id[nid] = entrada
         manifesto["ninjas"] = sorted(por_id.values(), key=lambda n: n["id"])
         manifesto["generatedAt"] = entrada["updatedAt"]

@@ -6,6 +6,7 @@ import { OfflineBackupView } from './components/OfflineBackupView';
 import { OfflineIndicator, PWAInstallAction } from './components/PWAInstallBanner';
 import { StudioStage } from './components/StudioStage';
 import { ReleaseManagerView } from './components/ReleaseManagerView';
+import { BalanceEditorView } from './components/BalanceEditorView';
 import { TopBar, type TopBarActionIcon, type WorkspaceTab } from './components/TopBar';
 import {
   getOfflineZipSnapshot,
@@ -418,7 +419,7 @@ export default function App() {
           disabled: !studioExportPayload?.frames.length,
           onClick: () => setStudioCompleteExportSignal((v) => v + 1),
         }
-      : activeTab === 'backup' || activeTab === 'game_export' || activeTab === 'release'
+      : activeTab === 'backup' || activeTab === 'game_export' || activeTab === 'release' || activeTab === 'equilibrio'
       ? {
           label: 'Ir ao catálogo',
           icon: 'catalog',
@@ -860,6 +861,7 @@ export default function App() {
         )}
 
         {activeTab === 'release' && <ReleaseManagerView catalogNames={releaseNames} />}
+        {activeTab === 'equilibrio' && <BalanceEditorView catalogNames={releaseNames} />}
 
         {activeTab === 'backup' && (
           <OfflineBackupView

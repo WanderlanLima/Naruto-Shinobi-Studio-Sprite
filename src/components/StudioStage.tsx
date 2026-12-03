@@ -2418,6 +2418,8 @@ export function StudioStage({
         ninjaId: ninja.id,
         ninjaName: ninja.name?.trim() || ninja.id,
         zipBlob: built.blob,
+        nature: mediaProfile?.combatProfile?.nature || mediaProfile?.combatProfile?.natureLabel,
+        role: mediaProfile?.combatProfile?.combatRole,
         signal: controller.signal,
         onProgress: (message) => setReleasePublishMessage(message),
       });

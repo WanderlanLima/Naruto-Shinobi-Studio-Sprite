@@ -1,0 +1,267 @@
+import { AdminApiError, GAME_REPO, request } from './ninjaReleaseAdmin';
+
+/**
+ * Tabela de equilíbrio do jogo (balance/equilibrio.json) para a aba Equilíbrio.
+ *
+ * Lê e grava pelo endereço de conteúdo da API do GitHub (que libera o navegador). Salvar
+ * grava na branch dev: o app DEV usa na hora, e o workflow "Equilíbrio automático" roda o
+ * simulador e ajusta os ninjas marcados. Promover copia a tabela da dev para a main.
+ */
+
+export const TABLE_PATH = 'balance/equilibrio.json';
+export const REPORT_PATH = 'balance/relatorio.json';
+export const AUTO_WORKFLOW_NAME = 'Equilíbrio automático';
+
+export const NATURES = [
+  { key: 'fogo', label: 'Fogo' },
+  { key: 'agua', label: 'Água' },
+  { key: 'vento', label: 'Vento' },
+  { key: 'relampago', label: 'Relâmpago' },
+  { key: 'terra', label: 'Terra' },
+] as const;
+
+export const SHAPES = [
+  { key: 'unico', label: 'Um alvo' },
+  { key: 'linha', label: 'Atravessa' },
+  { key: 'area', label: 'Área' },
+] as const;
+
+export const STATUSES = [
+  { key: 'chamas', label: 'Chamas' },
+  { key: 'veneno', label: 'Veneno' },
+  { key: 'lentidao', label: 'Lentidão' },
+  { key: 'selamento', label: 'Selamento' },
+  { key: 'suprimido', label: 'Suprimido' },
+  { key: 'paralisia', label: 'Paralisia' },
+] as const;
+
+export const PASSIVES = [
+  { key: 'vontade_de_ferro', label: 'Vontade de Ferro', desc: 'Ignora o primeiro efeito negativo da partida.' },
+  { key: 'olho_certeiro', label: 'Olho Certeiro', desc: 'Crítico mais forte.' },
+  { key: 'passos_rapidos', label: 'Passos Rápidos', desc: 'Anda mais longe a cada turno.' },
+  { key: 'foco_de_chakra', label: 'Foco de Chakra', desc: 'Ganha chakra extra quando erra.' },
+  { key: 'barreira', label: 'Barreira', desc: 'Começa com um escudo.' },
+] as const;
+
+export const MOVES = [
+  { key: 'ataque', label: 'Ataque' },
+  { key: 'habilidade', label: 'Jutsu' },
+  { key: 'ogi', label: 'Ôgi' },
+] as const;
+
+export const ROLES = [
+  { key: 'dano', label: 'Dano' },
+  { key: 'tanque', label: 'Tanque' },
+  { key: 'suporte', label: 'Suporte' },
+] as const;
+
+export type MoveKey = (typeof MOVES)[number]['key'];
+
+export interface NinjaRow {
+  nome?: string;
+  elemento?: string;
+  vida?: number;
+  dano?: number;
+  formatos?: Partial<Record<MoveKey, string>>;
+  efeitos?: Partial<Record<MoveKey, string[]>>;
+  passiva?: string;
+  ajusteAutomatico?: boolean;
+  [extra: string]: unknown;
+}
+
+export interface Defaults {
+  funcoes: Record<string, { vida: number; dano: number; passiva?: string | null }>;
+  formatos: Record<MoveKey, string>;
+  efeitoPorElemento: Record<string, { golpe: MoveKey; efeito: string } | null>;
+}
+
+export interface BalanceTableJson {
+  versaoFormato: number;
+  regras?: Record<string, number>;
+  elementos?: Record<string, number>;
+  efeitos?: Record<string, number>;
+  passivas?: Record<string, number>;
+  padroes?: Partial<Defaults>;
+  ninjas: Record<string, NinjaRow>;
+  [extra: string]: unknown;
+}
+
+export interface ReportNinja {
+  id: string;
+  nome: string;
+  vitorias: number;
+  vida: number;
+  dano: number;
+  ajusteAutomatico: boolean;
+  situacao: 'ok' | 'forte' | 'fraco';
+}
+
+export interface BalanceReport {
+  geradoEm?: string;
+  faixa?: { min: number; max: number };
+  ninjas: ReportNinja[];
+  mudancas?: Array<{ id: string; nome: string; tipo: 'novo' | 'ajuste'; vida?: number[]; dano?: number[] }>;
+}
+
+/** Iguais aos padrões do jogo (BalanceDefaults), usados quando a tabela não traz a seção. */
+export const BUILTIN_DEFAULTS: Defaults = {
+  funcoes: {
+    dano: { vida: 96, dano: 24, passiva: 'olho_certeiro' },
+    tanque: { vida: 110, dano: 21, passiva: 'vontade_de_ferro' },
+    suporte: { vida: 100, dano: 22, passiva: 'foco_de_chakra' },
+  },
+  formatos: { ataque: 'unico', habilidade: 'unico', ogi: 'area' },
+  efeitoPorElemento: {
+    fogo: { golpe: 'habilidade', efeito: 'chamas' },
+    agua: { golpe: 'habilidade', efeito: 'lentidao' },
+    relampago: { golpe: 'ogi', efeito: 'paralisia' },
+    vento: { golpe: 'ogi', efeito: 'suprimido' },
+    terra: { golpe: 'ogi', efeito: 'selamento' },
+  },
+};
+
+export function defaultsOf(table: BalanceTableJson): Defaults {
+  const p = table.padroes ?? {};
+  return {
+    funcoes: { ...BUILTIN_DEFAULTS.funcoes, ...(p.funcoes ?? {}) },
+    formatos: { ...BUILTIN_DEFAULTS.formatos, ...(p.formatos ?? {}) },
+    efeitoPorElemento: { ...BUILTIN_DEFAULTS.efeitoPorElemento, ...(p.efeitoPorElemento ?? {}) },
+  };
+}
+
+/** "dps"/"dano" → dano; "tank"/"tanque" → tanque; "support"/"suporte" → suporte (como no jogo). */
+export function roleKey(raw?: string | null): string {
+  const s = (raw ?? '').trim().toLowerCase();
+  if (s.startsWith('tan')) return 'tanque';
+  if (s.startsWith('sup')) return 'suporte';
+  return 'dano';
+}
+
+/** Elemento no formato da tabela, a partir do perfil de combate (como no jogo). */
+export function natureKey(raw?: string | null): string | undefined {
+  const s = (raw ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  if (s.includes('wind') || s.includes('vento')) return 'vento';
+  if (['thunder', 'relampago', 'trovao', 'raio', 'lightning'].some((k) => s.includes(k))) return 'relampago';
+  if (s.includes('water') || s.includes('agua')) return 'agua';
+  if (['fire', 'fogo', 'chama'].some((k) => s.includes(k))) return 'fogo';
+  if (s.includes('earth') || s.includes('terra')) return 'terra';
+  return undefined;
+}
+
+/** Linha montada pelos padrões (mesma regra do jogo). */
+export function rowFromDefaults(d: Defaults, nome: string, elemento: string | undefined, funcao: string): NinjaRow {
+  const r = d.funcoes[funcao] ?? d.funcoes.dano;
+  const sig = elemento ? d.efeitoPorElemento[elemento] : null;
+  const efeitos: NinjaRow['efeitos'] = {};
+  if (sig) efeitos[sig.golpe] = [sig.efeito];
+  return {
+    nome,
+    ...(elemento ? { elemento } : {}),
+    vida: r.vida,
+    dano: r.dano,
+    formatos: { ...d.formatos },
+    efeitos,
+    ...(r.passiva ? { passiva: r.passiva } : {}),
+    ajusteAutomatico: true,
+  };
+}
+
+/** Problemas da linha, com os mesmos limites que o jogo aceita. */
+export function rowProblems(row: NinjaRow): string[] {
+  const out: string[] = [];
+  const int = (v: unknown) => typeof v === 'number' && Number.isInteger(v);
+  if (!int(row.vida) || (row.vida as number) < 50 || (row.vida as number) > 300) out.push('Vida precisa ser um número inteiro de 50 a 300.');
+  if (!int(row.dano) || (row.dano as number) < 5 || (row.dano as number) > 80) out.push('Dano precisa ser um número inteiro de 5 a 80.');
+  for (const m of ['ataque', 'habilidade'] as const) {
+    if (row.efeitos?.[m]?.includes('paralisia')) out.push('Paralisia só pode estar no Ôgi.');
+  }
+  return out;
+}
+
+// ── GitHub ────────────────────────────────────────────────────────────
+
+function decodeBase64Utf8(b64: string): string {
+  const bin = atob(b64.replace(/\n/g, ''));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function encodeBase64Utf8(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+export interface RepoFile<T> {
+  data: T;
+  sha: string;
+  text: string;
+}
+
+export async function readRepoJson<T>(path: string, branch: string, token: string): Promise<RepoFile<T> | null> {
+  try {
+    const resp = await request(
+      `/repos/${GAME_REPO}/contents/${path}?ref=${encodeURIComponent(branch)}&t=${Date.now()}`,
+      token,
+      { cache: 'no-store' }
+    );
+    const body = (await resp.json()) as { content: string; sha: string };
+    const text = decodeBase64Utf8(body.content);
+    return { data: JSON.parse(text) as T, sha: body.sha, text };
+  } catch (err) {
+    if (err instanceof AdminApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+export function tableToText(table: BalanceTableJson): string {
+  return JSON.stringify(table, null, 2) + '\n';
+}
+
+/** Grava o arquivo. [sha] = versão lida; se a tabela mudou desde então, o GitHub recusa (409). */
+export async function writeRepoText(
+  path: string,
+  branch: string,
+  text: string,
+  sha: string | undefined,
+  message: string,
+  token: string
+): Promise<string> {
+  try {
+    const resp = await request(`/repos/${GAME_REPO}/contents/${path}`, token, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, content: encodeBase64Utf8(text), branch, ...(sha ? { sha } : {}) }),
+    });
+    const body = (await resp.json()) as { content: { sha: string } };
+    return body.content.sha;
+  } catch (err) {
+    if (err instanceof AdminApiError && (err.status === 409 || err.status === 422)) {
+      throw new AdminApiError(
+        'A tabela mudou no GitHub desde que você abriu (talvez pelo ajuste automático). Toque em Atualizar e refaça a mudança.',
+        err.status
+      );
+    }
+    throw err;
+  }
+}
+
+export interface AutoRun {
+  status: string;
+  conclusion: string | null;
+  url: string;
+  createdAt: string;
+}
+
+/** Última execução do "Equilíbrio automático" na dev. */
+export async function latestAutoRun(token: string): Promise<AutoRun | null> {
+  const resp = await request(`/repos/${GAME_REPO}/actions/runs?branch=dev&per_page=15&t=${Date.now()}`, token, {
+    cache: 'no-store',
+  });
+  const body = (await resp.json()) as {
+    workflow_runs: Array<{ name: string; status: string; conclusion: string | null; html_url: string; created_at: string }>;
+  };
+  const run = body.workflow_runs.find((r) => r.name === AUTO_WORKFLOW_NAME);
+  return run ? { status: run.status, conclusion: run.conclusion, url: run.html_url, createdAt: run.created_at } : null;
+}
