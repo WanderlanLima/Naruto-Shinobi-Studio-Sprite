@@ -148,7 +148,10 @@ export interface DirectDownloadSpec {
 }
 
 function triggerTextFileDownload(content: string, filename: string, mime = 'text/plain;charset=utf-8') {
-  const blob = new Blob([content], { type: mime });
+  // Windows PowerShell 5.1 lê arquivos UTF-8 sem BOM como Windows-1252, o que transforma
+  // caracteres como "—" em aspas que quebram o parse do script. O BOM (U+FEFF) resolve isso.
+  const body = filename.toLowerCase().endsWith('.ps1') ? `\uFEFF${content}` : content;
+  const blob = new Blob([body], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -1659,6 +1662,7 @@ try {
 # Retomavel: se a internet cair, execute novamente para continuar exatamente de onde parou!
 
 $ErrorActionPreference = 'Continue'
+trap { Write-Host "Erro inesperado: $_" -ForegroundColor Red; Pause; exit 1 }
 $Origin = '${originClean.replace(/'/g, "''")}'
 $Scope = '${spec.scope}'
 $WorkDir = Join-Path $PSScriptRoot '.shinobi_cache_${baseName}'
