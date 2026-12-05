@@ -1701,17 +1701,29 @@ if ($Rec.partes) {
 $Items = New-Object System.Collections.Generic.List[object]
 $Seen = New-Object 'System.Collections.Generic.HashSet[string]'
 foreach ($prop in $Man.arquivos.PSObject.Properties) {
-  $entry = $prop.Value
-  $rel = [string]$entry.url
-  if (-not $rel) { continue }
-  $rel = $rel.TrimStart('/')
-  if ($Scope -eq 'database_only') {
-    if (-not ($rel.StartsWith('d/') -or $rel.StartsWith('j/') -or $rel.StartsWith('lib/') -or $rel -eq 'acervo/asset/spine-hd/indice.json' -or $rel -eq 'acervo/asset/spine-astc/lista.json')) {
-      continue
+  try {
+    $entry = $prop.Value
+    $rawUrl = $entry.url
+    if ($rawUrl -is [array]) { $rawUrl = $rawUrl | Select-Object -First 1 }
+    $rel = [string]$rawUrl
+    if (-not $rel) { continue }
+    $rel = $rel.TrimStart('/')
+    if ($Scope -eq 'database_only') {
+      if (-not ($rel.StartsWith('d/') -or $rel.StartsWith('j/') -or $rel.StartsWith('lib/') -or $rel -eq 'acervo/asset/spine-hd/indice.json' -or $rel -eq 'acervo/asset/spine-astc/lista.json')) {
+        continue
+      }
     }
-  }
-  if ($Seen.Add($rel)) {
-    $Items.Add([pscustomobject]@{ Rel = $rel; Bytes = [int64]($entry.bytes) })
+    # bytes pode vir como número, texto ou array no manifesto: normaliza antes de converter
+    $rawBytes = $entry.bytes
+    if ($rawBytes -is [array]) { $rawBytes = $rawBytes | Select-Object -First 1 }
+    $bytesVal = [int64]0
+    [void][int64]::TryParse([string]$rawBytes, [ref]$bytesVal)
+    if ($Seen.Add($rel)) {
+      $Items.Add([pscustomobject]@{ Rel = $rel; Bytes = $bytesVal })
+    }
+  } catch {
+    # entrada malformada do manifesto: ignora e segue com as demais
+    continue
   }
 }
 
