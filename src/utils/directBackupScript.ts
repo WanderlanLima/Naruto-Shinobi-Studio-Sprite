@@ -1700,32 +1700,40 @@ if ($Rec.partes) {
 
 $Items = New-Object System.Collections.Generic.List[object]
 $Seen = New-Object 'System.Collections.Generic.HashSet[string]'
+$ManEntries = 0
+$ManSkipped = 0
 foreach ($prop in $Man.arquivos.PSObject.Properties) {
+  $ManEntries++
   try {
     $entry = $prop.Value
-    $rawUrl = $entry.url
+    # Cada entrada pode ser um objeto { url, bytes } ou apenas o caminho em texto
+    if ($entry -is [string]) {
+      $rawUrl = $entry
+      $rawBytes = 0
+    } else {
+      $rawUrl = $entry.url
+      $rawBytes = $entry.bytes
+    }
     if ($rawUrl -is [array]) { $rawUrl = $rawUrl | Select-Object -First 1 }
+    if ($rawBytes -is [array]) { $rawBytes = $rawBytes | Select-Object -First 1 }
     $rel = [string]$rawUrl
-    if (-not $rel) { continue }
+    if (-not $rel) { $ManSkipped++; continue }
     $rel = $rel.TrimStart('/')
     if ($Scope -eq 'database_only') {
       if (-not ($rel.StartsWith('d/') -or $rel.StartsWith('j/') -or $rel.StartsWith('lib/') -or $rel -eq 'acervo/asset/spine-hd/indice.json' -or $rel -eq 'acervo/asset/spine-astc/lista.json')) {
         continue
       }
     }
-    # bytes pode vir como número, texto ou array no manifesto: normaliza antes de converter
-    $rawBytes = $entry.bytes
-    if ($rawBytes -is [array]) { $rawBytes = $rawBytes | Select-Object -First 1 }
     $bytesVal = [int64]0
     [void][int64]::TryParse([string]$rawBytes, [ref]$bytesVal)
     if ($Seen.Add($rel)) {
       $Items.Add([pscustomobject]@{ Rel = $rel; Bytes = $bytesVal })
     }
   } catch {
-    # entrada malformada do manifesto: ignora e segue com as demais
-    continue
+    $ManSkipped++
   }
 }
+Write-Host "Manifesto: $ManEntries entradas lidas, $ManSkipped ignoradas." -ForegroundColor DarkGray
 
 $Done = 0
 $Total = $Items.Count
