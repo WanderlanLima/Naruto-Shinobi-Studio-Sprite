@@ -1091,7 +1091,9 @@ except Exception:
     pass
 
 dados_versao = str(man.get("dadosVersao") or "0")
-arquivos_raw = list((man.get("arquivos") or {}).values())
+_arq = man.get("arquivos") or {}
+# O manifesto pode trazer "arquivos" como lista ou como objeto (chave -> entrada)
+arquivos_raw = list(_arq.values()) if isinstance(_arq, dict) else list(_arq)
 
 # Filtrar arquivos conforme o escopo escolhido
 items = []
@@ -1702,10 +1704,12 @@ $Items = New-Object System.Collections.Generic.List[object]
 $Seen = New-Object 'System.Collections.Generic.HashSet[string]'
 $ManEntries = 0
 $ManSkipped = 0
-foreach ($prop in $Man.arquivos.PSObject.Properties) {
+# O manifesto pode trazer "arquivos" como lista ou como objeto (chave -> entrada)
+$ArqRaw = $Man.arquivos
+$ArqList = if ($ArqRaw -is [System.Management.Automation.PSCustomObject]) { @($ArqRaw.PSObject.Properties | ForEach-Object { $_.Value }) } else { @($ArqRaw) }
+foreach ($entry in $ArqList) {
   $ManEntries++
   try {
-    $entry = $prop.Value
     # Cada entrada pode ser um objeto { url, bytes } ou apenas o caminho em texto
     if ($entry -is [string]) {
       $rawUrl = $entry
