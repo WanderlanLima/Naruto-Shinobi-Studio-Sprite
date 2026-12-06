@@ -751,6 +751,24 @@ final_size = os.path.getsize(zipout)
 print("")
 print(f"Empacotamento concluido em {time.monotonic() - pack_start:.1f}s ({fmt_size(final_size)}).")
 
+falhas_path = os.path.splitext(zipout)[0] + "_falhas.txt"
+if failed_paths:
+    with open(falhas_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(sorted(failed_paths)) + "\n")
+elif os.path.exists(falhas_path):
+    os.remove(falhas_path)
+print("")
+print("============================================================")
+print(f"  RESUMO: {len(failed_paths)} falha(s) de {total} arquivo(s).")
+print(f"  404 (o servidor nao tem o arquivo): {missing_404}")
+if failed_paths:
+    print(f"  Pacotes que falharam (lista completa em {falhas_path}):")
+    for _p in sorted(failed_paths)[:50]:
+        print(f"   - {_p}")
+    if len(failed_paths) > 50:
+        print(f"   ... e mais {len(failed_paths) - 50}. Veja o arquivo acima.")
+print("============================================================")
+
 if len(failed_paths) == 0:
     print("Limpando cache temporario para liberar espaco no dispositivo...")
     shutil.rmtree(workdir, ignore_errors=True)
@@ -1589,6 +1607,24 @@ final_size = os.path.getsize(zipout)
 print("")
 print(f"Empacotamento concluido em {time.monotonic() - pack_start:.1f}s ({fmt_size(final_size)}).")
 
+falhas_path = os.path.splitext(zipout)[0] + "_falhas.txt"
+if failed_paths:
+    with open(falhas_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(sorted(failed_paths)) + "\n")
+elif os.path.exists(falhas_path):
+    os.remove(falhas_path)
+print("")
+print("============================================================")
+print(f"  RESUMO: {len(failed_paths)} falha(s) de {total} arquivo(s).")
+print(f"  404 (o servidor nao tem o arquivo): {missing_404}")
+if failed_paths:
+    print(f"  Pacotes que falharam (lista completa em {falhas_path}):")
+    for _p in sorted(failed_paths)[:50]:
+        print(f"   - {_p}")
+    if len(failed_paths) > 50:
+        print(f"   ... e mais {len(failed_paths) - 50}. Veja o arquivo acima.")
+print("============================================================")
+
 if len(failed_paths) == 0:
     print("Limpando cache temporario para liberar espaco no dispositivo...")
     shutil.rmtree(workdir, ignore_errors=True)
@@ -1781,14 +1817,15 @@ $ScriptBlock = {
 foreach ($it in $Pending) {
   $ps = [powershell]::Create().AddScript($ScriptBlock).AddArgument($Origin).AddArgument($it.Rel).AddArgument($WorkDir).AddArgument($DadosVersao)
   $ps.RunspacePool = $Pool
-  [void]$Jobs.Add([pscustomobject]@{ Pipe = $ps; Handle = $ps.BeginInvoke() })
+  [void]$Jobs.Add([pscustomobject]@{ Pipe = $ps; Handle = $ps.BeginInvoke(); Rel = $it.Rel })
 }
 
 $Failed = 0
+$FailedList = New-Object System.Collections.Generic.List[string]
 foreach ($job in $Jobs) {
   $ok = $job.Pipe.EndInvoke($job.Handle)
   $job.Pipe.Dispose()
-  if ($ok) { $Done++ } else { $Failed++ }
+  if ($ok) { $Done++ } else { $Failed++; $FailedList.Add($job.Rel) }
   if (($Done % 25 -eq 0) -or ($Done + $Failed -eq $Total)) {
     $pct = [math]::Round((($Done + $Failed) / [math]::Max(1, $Total)) * 100)
     Write-Progress -Activity "Baixando ${baseName}" -Status "$Done / $Total concluido(s) ($Failed falhas)" -PercentComplete $pct
@@ -1868,11 +1905,26 @@ if (Test-Path $ZipOut) { Remove-Item -Force $ZipOut }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory($WorkDir, $ZipOut, [System.IO.Compression.CompressionLevel]::NoCompression, $false)
 
+$FalhasPath = [System.IO.Path]::ChangeExtension($ZipOut, $null) + '_falhas.txt'
+if ($FailedList.Count -gt 0) {
+  $FailedList | Sort-Object | Set-Content -Encoding UTF8 $FalhasPath
+} elseif (Test-Path $FalhasPath) { Remove-Item -Force $FalhasPath }
+
+Write-Host ""
+Write-Host "============================================================" -ForegroundColor Cyan
+Write-Host "  RESUMO: $Failed falha(s) de $Total arquivo(s) baixados." -ForegroundColor Cyan
+if ($FailedList.Count -gt 0) {
+  Write-Host "  Pacotes que falharam (lista completa em $FalhasPath):" -ForegroundColor Yellow
+  $FailedList | Sort-Object | Select-Object -First 50 | ForEach-Object { Write-Host "   - $_" -ForegroundColor Yellow }
+  if ($FailedList.Count -gt 50) { Write-Host "   ... e mais $($FailedList.Count - 50). Veja o arquivo acima." -ForegroundColor Yellow }
+}
+Write-Host "============================================================" -ForegroundColor Cyan
+
 if ($Failed -eq 0) {
   Remove-Item -Recurse -Force $WorkDir -ErrorAction SilentlyContinue
   Write-Host "PRONTO! Copia completa salva em: $ZipOut ($Done/$Total arquivos)." -ForegroundColor Green
 } else {
-  Write-Host "ZIP parcial gerado em $ZipOut ($Done/$Total). $Failed falha(s). Execute novamente para retomar." -ForegroundColor Yellow
+  Write-Host "ZIP parcial gerado em $ZipOut ($Done/$Total). Execute novamente para retomar as falhas." -ForegroundColor Yellow
 }
 Pause
 `;
