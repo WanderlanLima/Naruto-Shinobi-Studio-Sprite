@@ -143,9 +143,8 @@ export function OfflineBackupView({
   const [exportingDirectKey, setExportingDirectKey] = useState<string | null>(null);
   const [showAndroidGuide, setShowAndroidGuide] = useState(false);
   const [copiedTermuxCmd, setCopiedTermuxCmd] = useState(false);
-  const [lastShScriptName, setLastShScriptName] = useState(
-    'baixar_shinobi_backup_completo_tudo.sh'
-  );
+  // Mesmo nome que downloadFullGameMirrorUnixScript grava para o backup completo
+  const [lastShScriptName, setLastShScriptName] = useState('baixar_jogo_completo_tudo.sh');
 
   // Resumable high-speed download state (IndexedDB-backed)
   const [activeJob, setActiveJob] = useState<ResumableBackupJob | null>(null);
