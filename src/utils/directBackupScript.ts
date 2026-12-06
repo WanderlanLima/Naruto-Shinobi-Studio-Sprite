@@ -787,6 +787,13 @@ else:
     print("O cache temporario foi mantido. Execute o script novamente para baixar apenas os que faltaram.")
 PY_ENGINE
 
+# Sucesso sem falhas: remove o próprio script para não deixar lixo no dispositivo
+FALHAS_FILE="$OUT_DIR/\${ZIP_NAME%.zip}_falhas.txt"
+if [ -f "$ZIPOUT" ] && [ ! -f "$FALHAS_FILE" ]; then
+  echo "Download concluido sem falhas. Removendo o script $0..."
+  rm -f -- "$0"
+fi
+
 if [ "$IS_TERMUX" -eq 1 ]; then
   if [ -f "$ZIPOUT" ]; then
     command -v termux-media-scan >/dev/null 2>&1 && termux-media-scan "$ZIPOUT" >/dev/null 2>&1 || true
@@ -1641,6 +1648,13 @@ else:
     print(f"ZIP parcial salvo em: {zipout}")
     print("O cache foi mantido. Execute o script novamente para retomar apenas o que faltou.")
 PY_MIRROR
+
+# Sucesso sem falhas: remove o próprio script para não deixar lixo no dispositivo
+FALHAS_FILE="$OUT_DIR/\${ZIP_NAME%.zip}_falhas.txt"
+if [ -f "$ZIPOUT" ] && [ ! -f "$FALHAS_FILE" ]; then
+  echo "Download concluido sem falhas. Removendo o script $0..."
+  rm -f -- "$0"
+fi
 
 if [ "$IS_TERMUX" -eq 1 ]; then
   if [ -f "$ZIPOUT" ]; then
