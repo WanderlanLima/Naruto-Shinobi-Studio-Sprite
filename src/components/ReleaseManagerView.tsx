@@ -75,9 +75,12 @@ function jobText(job: AdminJob): string {
  */
 export function ReleaseManagerView({
   catalogNames = {},
+  onOpenBackup,
 }: {
   /** Nomes de exibição por id, vindos do catálogo carregado no Studio. */
   catalogNames?: Record<string, string>;
+  /** Abre a aba Backup, onde o script do Termux é gerado. */
+  onOpenBackup?: () => void;
 }) {
   const [token, setToken] = useState(() => loadSavedToken());
   const [tokenDraft, setTokenDraft] = useState('');
@@ -209,6 +212,45 @@ export function ReleaseManagerView({
           Atualizar
         </button>
       </div>
+
+      {/* Guia: backup completo no Android (Termux) */}
+      <section className="mb-4 rounded-xl border border-white/10 bg-[#0D0F15] p-3">
+        <h2 className="text-sm font-semibold text-slate-100">Backup completo no Android (Termux)</h2>
+        <ol className="mt-2 list-decimal space-y-3 pl-5 text-xs text-slate-300">
+          <li>
+            Baixe e instale o APK do Termux na página de releases do GitHub.
+            <div className="mt-1.5">
+              <a
+                href="https://github.com/termux/termux-app/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-sky-300 hover:border-white/25"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                Abrir os releases do Termux no GitHub
+              </a>
+            </div>
+          </li>
+          <li>
+            Gere o script do Termux na aba Backup (opção Android Termux .sh).
+            {onOpenBackup && (
+              <div className="mt-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenBackup}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-slate-200 hover:border-white/25"
+                >
+                  Ir para a aba Backup
+                </button>
+              </div>
+            )}
+          </li>
+          <li>
+            No Termux, cole o comando que aparece na aba Backup e aperte Enter. O script baixa tudo e
+            apaga a si mesmo quando termina sem falhas.
+          </li>
+        </ol>
+      </section>
 
       {/* Token */}
       <section className="mb-4 rounded-xl border border-white/10 bg-[#0D0F15] p-3">

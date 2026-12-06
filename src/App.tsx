@@ -860,7 +860,9 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'release' && <ReleaseManagerView catalogNames={releaseNames} />}
+        {activeTab === 'release' && (
+          <ReleaseManagerView catalogNames={releaseNames} onOpenBackup={() => setActiveTab('backup')} />
+        )}
         {activeTab === 'equilibrio' && <BalanceEditorView catalogNames={releaseNames} />}
 
         {activeTab === 'backup' && (
