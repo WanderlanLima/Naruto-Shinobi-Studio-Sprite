@@ -754,7 +754,7 @@ print(f"Empacotamento concluido em {time.monotonic() - pack_start:.1f}s ({fmt_si
 falhas_path = os.path.splitext(zipout)[0] + "_falhas.txt"
 if failed_paths:
     with open(falhas_path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(sorted(failed_paths)) + "\n")
+        fh.write("\\n".join(sorted(failed_paths)) + "\\n")
 elif os.path.exists(falhas_path):
     os.remove(falhas_path)
 print("")
@@ -1617,7 +1617,7 @@ print(f"Empacotamento concluido em {time.monotonic() - pack_start:.1f}s ({fmt_si
 falhas_path = os.path.splitext(zipout)[0] + "_falhas.txt"
 if failed_paths:
     with open(falhas_path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(sorted(failed_paths)) + "\n")
+        fh.write("\\n".join(sorted(failed_paths)) + "\\n")
 elif os.path.exists(falhas_path):
     os.remove(falhas_path)
 print("")
