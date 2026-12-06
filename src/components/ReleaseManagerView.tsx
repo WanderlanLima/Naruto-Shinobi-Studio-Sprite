@@ -218,16 +218,16 @@ export function ReleaseManagerView({
         <h2 className="text-sm font-semibold text-slate-100">Backup completo no Android (Termux)</h2>
         <ol className="mt-2 list-decimal space-y-3 pl-5 text-xs text-slate-300">
           <li>
-            Instale o Termux pelo F-Droid. A versão da Play Store não é a recomendada.
+            Baixe e instale o APK do Termux na página de releases do GitHub.
             <div className="mt-1.5">
               <a
-                href="https://f-droid.org/packages/com.termux/"
+                href="https://github.com/termux/termux-app/releases"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-sky-300 hover:border-white/25"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                Abrir a página do Termux no F-Droid
+                Abrir os releases do Termux no GitHub
               </a>
             </div>
           </li>
